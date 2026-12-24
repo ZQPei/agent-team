@@ -63,16 +63,19 @@ export class Assets {
       if (!id && !this.published && !this.transform && !fs.existsSync(pointer)) {
         const key = identity(index);
         if (!key || !canonical(index)) return;
-        if (key !== this.key) {
-          const html = fs.readFileSync(index, "utf8");
+        // In-place writes of equal length can share a filesystem timestamp.
+        const html = fs.readFileSync(index, "utf8");
+        const digest = createHash("sha1").update(html).digest("hex").slice(0, 12);
+        if (digest !== this.key) {
           this.cached = {
             buildId:
               /<meta name="agent-team-build" content="([a-zA-Z0-9_-]{1,64})"/.exec(html)?.[1] ??
-              createHash("sha1").update(html).digest("hex").slice(0, 12),
+              digest,
             publishedAt: fs.statSync(index).mtimeMs,
             directories: [this.webDir],
           };
-          this.key = key;
+          this.key = digest;
+          this.html = undefined;
         }
         return this.cached;
       }

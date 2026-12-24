@@ -1,5 +1,6 @@
 // @vitest-environment node
 /// <reference types="vite/client" />
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import html from "../index.html?raw";
 import manifestRaw from "../public/manifest.webmanifest?raw";
@@ -23,12 +24,21 @@ describe("PWA metadata", () => {
     const manifest = JSON.parse(manifestRaw) as {
       display: string;
       start_url: string;
-      icons: Array<{ src: string }>;
+      icons: Array<{ src: string; sizes: string; purpose?: string }>;
     };
     expect(manifest.display).toBe("standalone");
     expect(manifest.start_url).toBe("./");
     const shipped = Object.keys(icons).map((k) => k.replace("../public/", ""));
-    for (const icon of manifest.icons) expect(shipped).toContain(icon.src);
+    expect(manifest.icons.some((icon) => icon.purpose?.split(" ").includes("maskable"))).toBe(true);
+    for (const icon of manifest.icons) {
+      const path = icon.src.split("?")[0];
+      expect(shipped).toContain(path);
+      // Chrome on macOS can add a white backing to transparent app icons.
+      const png = readFileSync(new URL("../public/" + path, import.meta.url));
+      expect(icon.sizes).toBe(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`);
+      expect(png[25]).toBe(2); // PNG truecolor RGB, no alpha channel.
+      expect(png.includes("tRNS")).toBe(false);
+    }
     expect(shipped).toContain("icons/apple-touch-icon.png");
   });
 });
