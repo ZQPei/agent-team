@@ -31,6 +31,7 @@ export interface ModelOption {
   // Cursor: the model parameter effort is sent as (its name varies by model)
   // and whether the model has a `fast` parameter. A parameter left out runs
   // at its first allowed value, not the catalog's default variant.
+  cursorCli?: Record<string, string>;
   cursorParams?: { effort?: string; fast?: boolean };
 }
 

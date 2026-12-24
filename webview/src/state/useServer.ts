@@ -109,6 +109,9 @@ export function useServer() {
           setHosts(msg.hosts as HostInfo[]);
           break;
 
+        case "models_update":
+          setModels(msg.models as ModelOption[]);
+          break;
         case "commands_update":
           setCommands(msg.commands as CommandInfo[]);
           break;

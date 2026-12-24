@@ -41,6 +41,7 @@ import {
   backendForModel,
   effortLevelsForModel,
 } from "../config/presets";
+import { pickerModels } from "../config/catalog";
 import { CommandInfo, StreamEvent } from "../session/claude";
 import { HostRegistry, LocalHost } from "../session/host";
 import { completeDirs, resolveWorkspacePath } from "../repo/dirs";
@@ -295,6 +296,13 @@ export class Server {
     }
   }
 
+  modelsChanged() {
+    this.broadcastUI({
+      type: "models_update",
+      models: pickerModels(this.config.projects.disabled_backends),
+    });
+  }
+
   private onConnect(ws: WebSocket, req: http.IncomingMessage): void {
     this.uiClients.add(ws);
     this.alive.add(ws);
@@ -331,7 +339,7 @@ export class Server {
         defaultAccount: this.defaultAccount,
         presets: AGENT_PRESETS,
         // Each with the effort levels /effort and add_agent accept for it.
-        models: MODEL_OPTIONS.map((m) => ({ ...m, effortLevels: effortLevelsForModel(m.id) })),
+        models: pickerModels(this.config.projects.disabled_backends),
         commands: this.commands,
         hosts: this.config.hosts,
         archiveAfterDays: this.config.workspace.archive_after_days,
@@ -814,7 +822,8 @@ export class Server {
       color,
       {
         backend,
-        effort: effort ?? preset?.effort,
+        effort:
+          effort ?? preset?.effort ?? (backend === "codex" ? preset?.defaultEffort : undefined),
         permissionMode: backend === "claude" ? (permissionMode ?? "bypassPermissions") : undefined,
         providerEnv: this.sessionEnv(model, account),
       },
@@ -897,6 +906,7 @@ export class Server {
         this.broadcastUI({ type: "default_account", account: null });
       }
       this.reapplyAccountEnv();
+      this.modelsChanged();
       void this.browser.apply(this.config.browser).catch((e: unknown) => {
         console.error("[browser] reload failed:", e instanceof Error ? e.message : String(e));
       });
