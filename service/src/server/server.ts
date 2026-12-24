@@ -35,12 +35,7 @@ import {
   pickFailoverAccount,
   taskCheckIntervals,
 } from "../config/config";
-import {
-  AGENT_PRESETS,
-  MODEL_OPTIONS,
-  backendForModel,
-  effortLevelsForModel,
-} from "../config/presets";
+import { MODEL_OPTIONS, backendForModel, effortLevelsForModel } from "../config/presets";
 import { pickerModels } from "../config/catalog";
 import { CommandInfo, StreamEvent } from "../session/claude";
 import { HostRegistry, LocalHost } from "../session/host";
@@ -337,7 +332,7 @@ export class Server {
       config: {
         accounts: Object.keys(this.config.accounts),
         defaultAccount: this.defaultAccount,
-        presets: AGENT_PRESETS,
+        presets: [],
         // Each with the effort levels /effort and add_agent accept for it.
         models: pickerModels(this.config.projects.disabled_backends),
         commands: this.commands,
@@ -418,6 +413,7 @@ export class Server {
           msg.path as string,
           msg.hostId as string | undefined,
           msg.projectName as string | undefined,
+          msg.projectId as string | undefined,
         );
         return;
 
@@ -476,6 +472,23 @@ export class Server {
           msg.account as string | undefined,
           (msg.effort as string | undefined) || undefined,
         );
+        return;
+
+      case "rename_workspace":
+      case "set_default_agent":
+        this.projectAction(ws, () => {
+          const workspace = this.workspaces.get(msg.workspaceId as string);
+          if (!workspace) throw new Error("Session not found");
+          if (msg.type === "rename_workspace") {
+            const name = typeof msg.name === "string" ? msg.name.trim() : "";
+            if (!name || /\p{Cc}/u.test(name)) throw new Error("Enter a single-line session name");
+            workspace.name = name;
+          } else if (!workspace.setDefaultAgent(msg.agentId as string)) {
+            throw new Error("Agent not found in this session");
+          }
+          this.persistWorkspaceNow(workspace.id);
+          this.broadcastUI({ type: "workspace_updated", workspace: this.listInfo(workspace) });
+        });
         return;
 
       case "remove_agent":
@@ -683,19 +696,17 @@ export class Server {
     pathInput: string,
     hostId?: string,
     projectName?: string,
+    projectId?: string,
   ): void {
     const cwd = resolveWorkspacePath(pathInput ?? "");
     if (!cwd) {
       this.sendJson(ws, { type: "error", message: `Not a directory: ${pathInput}` });
       return;
     }
-    // A workspace is a session of its folder's project (made, with its lead,
-    // if the folder has none yet).
     this.projectAction(ws, () => {
-      const project = this.projects.ensureFor(cwd, projectName);
+      const project = this.projects.ensureFor(cwd, projectName, projectId);
       this.makeWorkspace(name, cwd, hostId, {
-        projectId: project.id,
-        role: "worker",
+        ...this.projects.workerLink(project.id),
         unreported: true,
       });
     });
@@ -1351,7 +1362,7 @@ systemctl --user restart agent-team-server
     const ws = this.workspaces.get(wsId);
     const entry = ws?.agents.get(agentId);
     if (!ws || !entry) return;
-    const agentName = entry.info.name;
+    const agentName = ws.displayName(entry.info);
     // A limit on a turn the CLI started itself: no prompt of ours to retry.
     if (!entry.currentMsg && !entry.retryPending) entry.lastPrompt = undefined;
 

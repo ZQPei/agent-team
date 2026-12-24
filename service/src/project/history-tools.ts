@@ -174,7 +174,7 @@ export class HistoryTools {
   ): Promise<string> {
     const w = this.readable(sessionId);
     if (!this.host.loadWorkspace(w)) throw new Error(`"${w.name}" cannot be loaded`);
-    const agents = new Map([...w.agents.values()].map((a) => [a.info.id, a.info.name]));
+    const agents = new Map([...w.agents.values()].map((a) => [a.info.id, w.displayName(a.info)]));
     const messages = w.getMessages().filter((x) => x.kind !== "system");
     const at = around ? messages.findIndex((m) => m.id === around) : -1;
     if (around && at < 0) throw new Error(`No message ${around} in "${w.name}"`);

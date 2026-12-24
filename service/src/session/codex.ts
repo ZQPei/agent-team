@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { EventEmitter } from "events";
 import * as os from "os";
 import { z } from "zod";
@@ -177,8 +178,8 @@ export class CodexSession extends EventEmitter {
   }
 
   // Runtime only: the server sets them again on restore. A thread's tools
-  // and instructions are fixed when it starts: codex keeps both in the
-  // thread (its rollout) and resumes with them.
+  // are fixed at start. Refresh developer instructions on resume when
+  // the project changes mode, preserving the thread and its history.
   setPanelTools(tools: PanelToolset | null): void {
     this.panelTools = tools;
   }
@@ -197,6 +198,7 @@ export class CodexSession extends EventEmitter {
   private launchKey(): string {
     return JSON.stringify([
       this.codexEnv(),
+      this.panelTools?.instructions,
       this.config.model ? codexContextWindow(this.config.model) : null,
     ]);
   }
@@ -269,13 +271,18 @@ export class CodexSession extends EventEmitter {
   }
 
   private async openThread(client: AppServerClient): Promise<string> {
+    const instructions = this.panelTools?.instructions;
+    const signature = instructions && createHash("sha256").update(instructions).digest("hex");
     if (this.sessionId) {
       try {
         await client.request("thread/resume", {
           threadId: this.sessionId,
           ...this.threadParams(),
+          ...(instructions &&
+            signature !== this.config.panelInstructions && { developerInstructions: instructions }),
           excludeTurns: true,
         });
+        this.config.panelInstructions = signature;
         return this.sessionId;
       } catch (e) {
         if (!(e instanceof RpcRequestError) || !THREAD_GONE.test(e.message)) throw e;
@@ -294,6 +301,7 @@ export class CodexSession extends EventEmitter {
         dynamicTools: [this.panelNamespace(this.panelTools)],
       }),
     });
+    this.config.panelInstructions = signature;
     return res.thread.id;
   }
 

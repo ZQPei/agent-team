@@ -11,7 +11,12 @@ import * as path from "path";
 import { pathToFileURL } from "url";
 import WebSocket from "ws";
 import type { Message, WorkspaceState } from "../../src/workspace/workspace";
-import { closeHistory, saveIndex, saveWorkspace } from "../../src/workspace/state";
+import {
+  closeHistory,
+  loadAll,
+  saveIndex,
+  saveWorkspace,
+} from "../../src/workspace/state";
 
 const ROOT = path.resolve(__dirname, "../../..");
 // node with tsx's loader (its "." export), not the tsx CLI: a SIGKILL to the
@@ -148,6 +153,7 @@ type = "local"
     AGENT_TEAM_WEB_DIR: web,
   };
   const app = path.join(base, "app");
+  fs.cpSync(path.join(ROOT, "shared"), path.join(app, "shared"), { recursive: true });
   fs.cpSync(path.join(ROOT, "service/src"), path.join(app, "service/src"), { recursive: true });
   fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(app, "node_modules"), "dir");
   execFileSync("git", ["init", "-q", app]);
@@ -470,11 +476,82 @@ describe("server websocket", () => {
       }),
     );
     expect((await next("agent_added")).agent).toMatchObject({
-      name: "G",
+      name: "[Worker-0] G",
       effort: "high",
       effortLevels: ["low", "medium", "high"],
     });
+    ws.send(
+      JSON.stringify({
+        type: "add_agent",
+        workspaceId: "ws-h",
+        name: "G",
+        model: "cursor/gemini-4-argon",
+        avatar: "x",
+        color: "#888",
+        effort: "high",
+      }),
+    );
+    expect((await next("agent_updated")).agent).toMatchObject({
+      name: "[Worker-0] #1 G",
+      agentNumber: 1,
+    });
+    expect((await next("agent_added")).agent).toMatchObject({
+      name: "[Worker-0] #2 G",
+      agentNumber: 2,
+    });
     ws.close();
+  });
+
+  it("saves session settings, broadcasts them, and promotes a replacement Main Agent", async () => {
+    const { ws, next } = await connect();
+    const other = await connect();
+    const root = path.join(base, "settings");
+    fs.mkdirSync(root);
+    ws.send(JSON.stringify({ type: "create_project", name: "test", path: root }));
+    const { id: workspaceId } = (await next("workspace_created")).workspace as WorkspaceState;
+    const first = (await next("agent_added")).agent as { id: string };
+    ws.send(
+      JSON.stringify({
+        type: "add_agent",
+        workspaceId,
+        name: "Review",
+        model: "cursor/gemini-4-argon",
+        avatar: "R",
+        color: "#555",
+      }),
+    );
+    const second = (await next("agent_added")).agent as { id: string };
+    await other.next("agent_updated");
+    const send = (change: object) => ws.send(JSON.stringify({ workspaceId, ...change }));
+    send({ type: "set_default_agent", agentId: "missing" });
+    expect((await next("error")).message).toMatch(/Agent not found/);
+    send({ type: "rename_workspace", name: "  " });
+    expect((await next("error")).message).toMatch(/session name/);
+    send({ type: "set_default_agent", agentId: second.id });
+    const agents = [
+      { id: first.id, isDefault: false, agentNumber: 1 },
+      { id: second.id, isDefault: true, agentNumber: 2 },
+    ];
+    expect((await other.next("workspace_updated")).workspace).toMatchObject({
+      id: workspaceId,
+      agents,
+    });
+    send({ type: "rename_workspace", name: "  代码审查  " });
+    const expected = { id: workspaceId, name: "代码审查", cwd: root, agents };
+    expect((await other.next("workspace_updated")).workspace).toMatchObject(expected);
+    expect(loadAll(base).find((w) => w.id === workspaceId)).toMatchObject(expected);
+    closeHistory(base);
+    const later = await connect();
+    expect((await later.next("init")).workspaces).toContainEqual(
+      expect.objectContaining({ id: workspaceId, name: "代码审查" }),
+    );
+    send({ type: "remove_agent", agentId: second.id });
+    expect((await other.next("agent_updated")).agent).toMatchObject({
+      id: first.id,
+      isDefault: true,
+    });
+    expect(await other.next("agent_removed")).toMatchObject({ workspaceId, agentId: second.id });
+    for (const client of [ws, other.ws, later.ws]) client.close();
   });
 
   it("stops turns without a word and says when there is no wake-up to cancel", async () => {
@@ -523,6 +600,34 @@ describe("server websocket", () => {
     expect(named).toMatchObject({ name: "Named · lead", cwd: other });
   });
 
+  it("routes new sessions by project ID when roots are shared", async () => {
+    const { ws, next } = await connect();
+    const folder = path.join(base, "shared");
+    fs.mkdirSync(folder);
+    const ids: unknown[] = [];
+    for (const name of ["First", "Second"]) {
+      ws.send(JSON.stringify({ type: "create_project", name, path: folder }));
+      const lead = (await next("workspace_created")).workspace as Record<string, unknown>;
+      const p = (await next("project_updated")).project as Record<string, unknown>;
+      expect(p).toMatchObject({ name, root: folder, leadWorkspaceId: lead.id });
+      ids.push(p.id);
+    }
+    expect(ids[0]).not.toBe(ids[1]);
+    const create = { type: "create_workspace", name: "child", path: folder };
+    ws.send(JSON.stringify(create));
+    expect((await next("error")).message).toMatch(/Multiple projects/);
+    ws.send(JSON.stringify({ ...create, projectId: "stale" }));
+    expect((await next("error")).message).toMatch(/No project/);
+    for (const projectId of ids) {
+      ws.send(JSON.stringify({ ...create, projectId }));
+      expect((await next("workspace_created")).workspace).toMatchObject({
+        name: "child",
+        projectLink: { projectId, role: "worker" },
+      });
+    }
+    ws.close();
+  });
+
   it("creates a project with its lead workspace and lists it on connect", async () => {
     const { ws, next } = await connect();
     // Its own folder: the base dir already is a project, brought by a workspace there.
@@ -538,7 +643,10 @@ describe("server websocket", () => {
       cwd: root,
       projectLink: { projectId: project.id, role: "lead" },
     });
-    expect(agent).toMatchObject({ name: "Lead", model: "agy/gemini-4-neon" });
+    expect(agent).toMatchObject({
+      name: "[Lead] Neon-01",
+      model: "agy/gemini-4-neon",
+    });
     expect(project).toMatchObject({ name: "demo", root, leadWorkspaceId: created.id });
     expect(
       fs.existsSync(path.join(base, ".agent-team", "projects", String(project.id), "notes")),

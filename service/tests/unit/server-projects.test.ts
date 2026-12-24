@@ -1045,6 +1045,7 @@ describe("server restart with projects", () => {
       expect(projects[0]).toMatchObject({ root: live.cwd, objectives: [] });
       expect(projects[0].archivedAt ?? null).toBeNull();
       expect(live.projectLink).toEqual({
+        workerIndex: 0,
         projectId: projects[0].id,
         role: "worker",
         unreported: true,

@@ -241,6 +241,19 @@ describe("codex app-server session", () => {
     expect(server.connections).toBe(1);
   });
 
+  it("refreshes project instructions on mode changes without losing the thread", async () => {
+    const { session } = makeSession();
+    session.setPanelTools({ instructions: "manual", tools: [] });
+    await session.send("one");
+    server.startTurn();
+    server.completeTurn();
+    session.setPanelTools({ instructions: "automatic", tools: [] });
+    await session.send("two");
+    expect(server.sent("thread/resume")).toEqual([
+      expect.objectContaining({ threadId: "thr_1", developerInstructions: "automatic" }),
+    ]);
+  });
+
   it("restarts the process for a new provider env and resumes the thread in it", async () => {
     const { session } = makeSession();
     await session.send("one");

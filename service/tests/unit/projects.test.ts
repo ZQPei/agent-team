@@ -312,6 +312,130 @@ describe("panel tool arguments", () => {
 });
 
 describe("ProjectManager", () => {
+  it("keeps roles per session and stable worker numbers per project", async () => {
+    const { create, call, workers, restart, manager, workspaces } = setup();
+    const { lead } = create("one");
+    const other = create("two").lead;
+    const user = lead.addAgent("Review bot", "claude-opus-5-5", "R", "#fff", { backend: "claude" });
+    const names = (w: Workspace) => w.getInfo(false).agents.map((a) => a.name);
+    expect(names(lead)).toEqual(["[Lead] Neon-01", "[Lead] #2 Review bot"]);
+    await lead.sendMessage("@[Lead] Review bot please check");
+    expect((lead.agents.get(user.id)!.session as FakeSession).sent).toEqual(["please check"]);
+    expect(lead.resolveAgent("Review bot")?.info.id).toBe(user.id);
+    for (const w of [lead, lead, other])
+      await call(w, "start_session", { title: "task", cwd: ".", task: "work" });
+    const [a, b, c] = workers();
+    expect(names(a)[0]).toMatch(/^\[Worker-0\] /);
+    expect(names(b)[0]).toMatch(/^\[Worker-1\] /);
+    expect(names(c)[0]).toMatch(/^\[Worker-0\] /);
+    b.addAgent("Review bot", "claude-opus-5-5", "R", "#fff", { backend: "claude" });
+    workspaces.delete(a.id);
+    const restored = restart(b);
+    manager.adoptAll();
+    expect(names(restored)[1]).toBe("[Worker-1] #2 Review bot");
+    expect(manager.workerLink(lead.projectLink!.projectId).workerIndex).toBe(2);
+    expect(names(restart(lead))[1]).toBe("[Lead] #2 Review bot");
+  });
+
+  it("keeps identical agents addressable through removal, old saves and restarts", async () => {
+    const { create, call, workers, restart, registry } = setup();
+    const { lead } = create("numbers");
+    await call(lead, "start_session", { title: "Code", cwd: ".", task: "work" });
+    const [worker] = workers();
+    const first = [...worker.agents.values()][0].info;
+    const add = (w: Workspace) =>
+      w.addAgent("", first.model, first.avatar, first.color, { backend: "claude", effort: "high" });
+    const second = add(worker);
+    const old = worker.getState();
+    delete old.nextAgentNumber;
+    const legacy = "Antigravity + Gemini 4 Neon + high";
+    for (const a of old.agents) {
+      delete a.agentNumber;
+      delete a.autoNamed;
+      a.name = legacy;
+    }
+    const migrated = Workspace.fromState(old, registry);
+    expect(migrated.getInfo(false).agents.map((a) => a.name)).toEqual([
+      "[Worker-0] Neon-01",
+      "[Worker-0] Neon-02",
+    ]);
+    const w = restart(migrated);
+    await expect(w.sendMessage(`@${legacy} ambiguous`)).rejects.toThrow(/Multiple agents/);
+    await w.sendMessage(`@[Worker-0] #2 ${legacy} old draft`);
+    expect((w.agents.get(second.id)!.session as FakeSession).sent).toEqual(["old draft"]);
+    expect((w.agents.get(first.id)!.session as FakeSession).sent).toEqual([]);
+    await w.sendMessage("@01 first only");
+    expect((w.agents.get(first.id)!.session as FakeSession).sent).toEqual(["first only"]);
+    w.removeAgent(second.id);
+    const back = restart(w);
+    expect(back.getInfo(false).nextAgentNumber).toBe(3);
+    const third = add(back);
+    expect(back.getInfo(false).agents.map((a) => a.name)).toEqual([
+      "[Worker-0] Neon-01",
+      "[Worker-0] Neon-03",
+    ]);
+    await back.sendMessage("@Neon-03 third only");
+    expect((back.agents.get(third.id)!.session as FakeSession).sent).toEqual(["third only"]);
+    await expect(back.sendMessage("@#2 stale")).rejects.toThrow(/not found/);
+    await expect(back.sendMessage("@02 stale")).rejects.toThrow(/not found/);
+    back.removeAgent(first.id);
+    expect(back.getInfo(false).agents[0].name).toBe("[Worker-0] Neon-03");
+  });
+
+  it("routes new messages to the session's chosen main across restarts and honors @mentions", async () => {
+    const { create, call, workers, restart } = setup();
+    const { lead } = create("main");
+    await call(lead, "start_session", { title: "Code", cwd: ".", task: "work" });
+    const [worker] = workers();
+    const first = worker.resolveAgent()!.info;
+    const second = worker.addAgent("Reviewer", first.model, "R", "#fff", { backend: "claude" });
+    expect(worker.setDefaultAgent(second.id)).toBe(true);
+    expect(worker.setDefaultAgent(lead.resolveAgent()!.info.id)).toBe(false);
+    expect(lead.resolveAgent()!.info.isDefault).toBe(true);
+    const restored = restart(worker);
+    expect(restored.resolveAgent()?.info.id).toBe(second.id);
+    await restored.sendMessage("review");
+    await restored.sendMessage("@#1 code");
+    const sent = (id: string) => (restored.agents.get(id)!.session as FakeSession).sent;
+    expect(sent(first.id)).toEqual(["code"]);
+    expect(sent(second.id)).toEqual(["review"]);
+    restored.deliver(
+      "follow up",
+      { workspaceId: lead.id, name: lead.name, role: "lead" },
+      "follow up",
+    );
+    expect(restored.messages.at(-1)).toMatchObject({ queuedFor: second.id });
+    restored.setDefaultAgent(first.id);
+    expect(restored.messages.at(-1)).toMatchObject({ queuedFor: second.id });
+  });
+
+  it("numbers agents across models, with short and full addresses", async () => {
+    const { create, restart } = setup();
+    const { lead } = create("codes");
+    const second = lead.addAgent("", "gpt-6.3-astra[1m]", "C", "#fff", { backend: "codex" });
+    const third = lead.addAgent("", "cursor/gemini-4-carbon", "C", "#fff", { backend: "cursor" });
+    const restored = restart(lead);
+    expect(restored.getInfo(false).agents.map((a) => a.name)).toEqual([
+      "[Lead] Neon-01",
+      "[Lead] Astra-02",
+      "[Lead] Carbon-03",
+    ]);
+    await restored.sendMessage("@Astra-02 review");
+    await restored.sendMessage("@03 code");
+    expect((restored.agents.get(second.id)!.session as FakeSession).sent).toEqual(["review"]);
+    expect((restored.agents.get(third.id)!.session as FakeSession).sent).toEqual(["code"]);
+  });
+
+  it("updates the model code while preserving numbers and custom names", async () => {
+    const { create, restart } = setup();
+    const { lead } = create("switch");
+    await lead.sendMessage("/model agy/gemini-4-argon");
+    expect(lead.getInfo(false).agents[0].name).toBe("[Lead] Argon-01");
+    const custom = lead.addAgent("Reviewer", "agy/gemini-4-neon", "R", "#fff", { backend: "agy" });
+    await lead.sendMessage("/model agy/gemini-4-argon", custom.id);
+    expect(restart(lead).getInfo(false).agents[1].name).toBe("[Lead] #2 Reviewer");
+  });
+
   it("creates a lead on agy/gemini-4-neon with the lead's tools", () => {
     const { create, session } = setup();
     const { lead, project } = create("clice");
@@ -339,7 +463,7 @@ describe("ProjectManager", () => {
     const worker = [...workspaces.values()].find((w) => w.projectLink?.role === "worker")!;
     expect(reply).toContain(`Started session ${worker.id}`);
     expect(worker.cwd).toBe(path.join(root, "wt"));
-    expect(worker.projectLink).toEqual({ projectId: project.id, role: "worker" });
+    expect(worker.projectLink).toEqual({ projectId: project.id, role: "worker", workerIndex: 0 });
     expect(session(worker).sent).toEqual(["[From the project lead]\n\nimplement it"]);
     expect(worker.messages.find((m) => m.kind === "user")).toMatchObject({
       content: "implement it",
@@ -575,7 +699,12 @@ describe("ProjectManager", () => {
       isolated: true,
     });
     const worker = [...workspaces.values()].find((w) => w.projectLink?.role === "worker")!;
-    expect(worker.projectLink).toEqual({ projectId: project.id, role: "worker", isolated: true });
+    expect(worker.projectLink).toEqual({
+      projectId: project.id,
+      role: "worker",
+      workerIndex: 0,
+      isolated: true,
+    });
     expect(session(worker).panelTools!.tools.map((t) => t.name)).toEqual([
       "report_progress",
       "finish_task",
@@ -891,6 +1020,7 @@ describe("ProjectManager", () => {
     expect(worker.projectLink).toEqual({
       projectId: worker.projectLink!.projectId,
       role: "worker",
+      workerIndex: 0,
     });
     expect(names()).toContain("finish_task");
     // The lead has no switch of its own.
@@ -1022,6 +1152,14 @@ describe("ProjectManager", () => {
     expect(lead.name).toBe("clice2 · lead");
     expect(session(lead).panelTools!.instructions).toContain('project "clice2"');
     expect(frames).toContainEqual({ type: "workspace_updated", id: lead.id });
+  });
+
+  it("keeps a custom lead session name through project renames", () => {
+    const { create, manager } = setup();
+    const { lead, project } = create("clice");
+    lead.name = "Review";
+    manager.rename(project.id, "New project title");
+    expect(lead.name).toBe("Review");
   });
 
   it("closes the issue watcher when adding the lead fails", () => {
@@ -1400,7 +1538,7 @@ describe("message_session and read_session", () => {
     await tick();
     await worker.sendMessage("user typed this");
     const out = await call(lead, "read_session", { session_id: worker.id, last: 10 });
-    const agentName = [...worker.agents.values()][0].info.name;
+    const agentName = worker.getInfo(false).agents[0].name;
     const headers = out.split("\n").filter((l) => l.startsWith("--- "));
     expect(headers.map((h) => h.split(" · ")[0])).toEqual([
       "--- Lead",

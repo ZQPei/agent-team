@@ -10,6 +10,13 @@ import {
   ThinkingStats,
   fenced,
 } from "../session/claude";
+import {
+  harnessNames,
+  defaultAgentName,
+  agentMention,
+  rolePrefix,
+  withoutRole,
+} from "../../../shared/agent";
 import type { GitInfo, PrInfo } from "../repo/git";
 import { HostSessionHandle, HostRegistry } from "../session/host";
 import type { RateLimitSnapshot } from "../session/codex-rpc";
@@ -18,9 +25,13 @@ import {
   MODEL_OPTIONS,
   backendForModel,
   defaultEffortForModel,
+  findModelOption,
   effortLevelsForModel,
   supportsFastMode,
 } from "../config/presets";
+
+export const NO_OUTPUT =
+  "*(no output — the session ended without producing anything; check network/credentials or server logs)*";
 
 export type MessageStatus = "streaming" | "done" | "error" | "queued";
 export type MessageKind = "user" | "agent" | "system";
@@ -73,6 +84,9 @@ export interface Message {
 }
 
 export interface AgentInfo {
+  agentNumber?: number;
+  autoNamed?: boolean;
+  previousName?: string;
   id: string;
   name: string;
   model: string;
@@ -118,6 +132,7 @@ export type ProjectRole = "lead" | "worker";
 export interface ProjectLink {
   projectId: string;
   role: ProjectRole;
+  workerIndex?: number;
   // A worker kept to its own task: its panel tools reach nothing else of
   // the project.
   isolated?: boolean;
@@ -154,6 +169,7 @@ export interface WorkspaceInfo {
   git: GitInfo | null;
   pr: PrInfo | null;
   agents: AgentRuntimeInfo[];
+  nextAgentNumber?: number;
   messages: Message[];
   createdAt: number;
   lastMessageAt?: number;
@@ -176,6 +192,7 @@ export interface WorkspaceState {
   hostId: string;
   cwd: string;
   agents: AgentState[];
+  nextAgentNumber?: number;
   // Absent when the workspace's history is not loaded in memory; the
   // persistence layer then keeps whatever is already on disk.
   messages?: Message[];
@@ -358,6 +375,8 @@ export class Workspace {
   hostId: string;
   cwd: string;
   agents = new Map<string, AgentEntry>();
+  // Never recycle an address after removal, even across restarts.
+  nextAgentNumber = 1;
   messages: Message[] = [];
   createdAt: number;
   // Timestamp of the newest message; maintained so it survives unloading.
@@ -807,8 +826,7 @@ export class Workspace {
             if (entry.input) entry.input.stopped = "user";
             entry.currentMsg.content = withInterrupted(entry.currentMsg.content);
           } else if (!entry.currentMsg.content.trim() && !(entry.currentMsg.events ?? []).length) {
-            entry.currentMsg.content =
-              "*(no output — the session ended without producing anything; check network/credentials or server logs)*";
+            entry.currentMsg.content = NO_OUTPUT;
           }
           entry.currentMsg.status = "done";
           const finalContext = event.context ?? entry.currentMsg.context;
@@ -937,12 +955,27 @@ export class Workspace {
     const id = `agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const isDefault = this.agents.size === 0;
 
-    const info: AgentInfo = { id, name, model, avatar, color, isDefault, account };
+    const info: AgentInfo = {
+      id,
+      name: name.trim() || defaultAgentName(model, this.nextAgentNumber),
+      autoNamed: !name.trim(),
+      model,
+      avatar,
+      color,
+      isDefault,
+      account,
+    };
     const session = host.createSession(id, { cwd: this.cwd, model, ...config });
     const handler = this.attachSession(id, session);
 
+    info.agentNumber = this.nextAgentNumber++;
+    if (this.projectLink && info.agentNumber === 2) {
+      // The first agent now needs its number in every open browser.
+      for (const first of this.agents.values())
+        this.cb?.onAgentUpdated?.(this.id, this.agentInfo(first), true);
+    }
     this.agents.set(id, { info, session, handler, currentMsg: null });
-    this.pushSystemMessage(`${avatar} **${name}** joined the team`);
+    this.pushSystemMessage(`${avatar} **${this.displayName(info)}** joined the team`);
     return info;
   }
 
@@ -1033,6 +1066,7 @@ export class Workspace {
     if (entry.info.isDefault && this.agents.size > 0) {
       const first = this.agents.values().next().value!;
       first.info.isDefault = true;
+      this.cb?.onAgentUpdated?.(this.id, this.agentInfo(first), true);
     }
     // What another session sent waits for the agent that takes over; the
     // sender was told it was queued and expects an answer.
@@ -1050,7 +1084,9 @@ export class Workspace {
       setTimeout(() => this.dequeueNext(heir.info.id), 0);
     }
 
-    this.pushSystemMessage(`${entry.info.avatar} **${entry.info.name}** left the team`);
+    this.pushSystemMessage(
+      `${entry.info.avatar} **${this.displayName(entry.info)}** left the team`,
+    );
     return dropped;
   }
 
@@ -1082,10 +1118,22 @@ export class Workspace {
     return true;
   }
 
+  displayName({ name, agentNumber, autoNamed }: AgentInfo): string {
+    // Generated names already identify their agent. Only custom names need a
+    // disambiguating tag when multiple agents have joined the session.
+    const tag = this.nextAgentNumber > 2 && !autoNamed ? agentNumber : undefined;
+    const prefix = rolePrefix(this.projectLink, tag);
+    return prefix ? `${prefix} ${withoutRole(name)}` : name;
+  }
+
   resolveAgent(target?: string): AgentEntry | null {
     if (target) {
       for (const entry of this.agents.values()) {
-        if (entry.info.id === target || entry.info.name === target) {
+        if (
+          entry.info.id === target ||
+          entry.info.name === target ||
+          this.displayName(entry.info) === target
+        ) {
           return entry;
         }
       }
@@ -1130,7 +1178,7 @@ export class Workspace {
 
   private handleFastCommand(arg: string, agent: AgentEntry): string {
     const model = agent.info.model;
-    const name = agent.info.name;
+    const name = this.displayName(agent.info);
     if (!supportsFastMode(model) || !agent.session.setFastMode) {
       return `**${name}** (${model}) does not support fast mode.`;
     }
@@ -1153,7 +1201,7 @@ export class Workspace {
   // update_goal tools), so setting or clearing one is a prompt to the agent;
   // the server only remembers the text for display.
   private handleGoalCommand(arg: string, agent: AgentEntry): CommandOutcome {
-    const name = agent.info.name;
+    const name = this.displayName(agent.info);
     if (backendForModel(agent.info.model) !== "codex" || !agent.session.setGoal) {
       return `**${name}** (${agent.info.model}) does not support goals; they are a Codex feature.`;
     }
@@ -1188,7 +1236,8 @@ export class Workspace {
   // on the new one. Only within a backend (a Codex thread is not a Claude
   // session, nor a Cursor agent), and only where the session can change it.
   private handleModelCommand(arg: string, agent: AgentEntry): string {
-    const { name, model: current } = agent.info;
+    const current = agent.info.model;
+    const name = this.displayName(agent.info);
     const backend = backendForModel(current);
     const choices = MODEL_OPTIONS.filter((m) => m.backend === backend);
     const label = (id: string) => MODEL_OPTIONS.find((m) => m.id === id)?.label ?? id;
@@ -1224,6 +1273,9 @@ export class Workspace {
     agent.session.setModel(next, keep, fast);
     agent.session.setProviderEnv?.(this.cb?.sessionEnv?.(next, agent.info.account));
     agent.info.model = next;
+    if (agent.info.autoNamed && agent.info.agentNumber) {
+      agent.info.name = defaultAgentName(next, agent.info.agentNumber);
+    }
     this.cb?.onAgentUpdated?.(this.id, this.agentInfo(agent));
     const known = MODEL_OPTIONS.some((m) => m.id === next);
     return [
@@ -1241,7 +1293,7 @@ export class Workspace {
     const model = agent.info.model;
     const levels = effortLevelsForModel(model);
     if (levels.length === 0) {
-      return `**${agent.info.name}** (${model}) does not support effort levels.`;
+      return `**${this.displayName(agent.info)}** (${model}) does not support effort levels.`;
     }
 
     const current = agent.session.getState().config.effort;
@@ -1249,7 +1301,7 @@ export class Workspace {
 
     if (!arg) {
       return [
-        `**${agent.info.name}** (${model})`,
+        `**${this.displayName(agent.info)}** (${model})`,
         `Effort: ${current ?? "*(default)*"}`,
         `Available: ${levelList}`,
         "",
@@ -1262,21 +1314,21 @@ export class Workspace {
       return `Invalid effort level \`${arg}\` for ${model}. Available: ${levelList}`;
     }
     if (level === current) {
-      return `Effort for **${agent.info.name}** is already **${level}**.`;
+      return `Effort for **${this.displayName(agent.info)}** is already **${level}**.`;
     }
     if (!agent.session.setEffort) {
-      return `**${agent.info.name}** does not support changing the effort level.`;
+      return `**${this.displayName(agent.info)}** does not support changing the effort level.`;
     }
 
     agent.session.setEffort(level);
     this.cb?.onAgentUpdated?.(this.id, this.agentInfo(agent));
-    return `Effort for **${agent.info.name}** set to **${level}**${current ? ` (was ${current})` : ""}. ${this.appliesWhen(agent)}`;
+    return `Effort for **${this.displayName(agent.info)}** set to **${level}**${current ? ` (was ${current})` : ""}. ${this.appliesWhen(agent)}`;
   }
 
   private appliesWhen(agent: AgentEntry): string {
     const state = this.agentState(agent);
     return agent.session.optionsPending && (state === "waiting" || state === "sleeping")
-      ? `Applies once **${agent.info.name}** has no background work or pending wake-up.`
+      ? `Applies once **${this.displayName(agent.info)}** has no background work or pending wake-up.`
       : "Applies from the next message.";
   }
 
@@ -1288,10 +1340,27 @@ export class Workspace {
   ): Promise<void> {
     let resolvedTarget = target;
     let cleanContent = content;
-    const mentionMatch = content.match(/(?:^|\s)@(\S+)/);
-    if (mentionMatch) {
-      if (!resolvedTarget) resolvedTarget = mentionMatch[1];
-      cleanContent = content.replace(/(?:^|\s)@\S+\s*/, " ").trim();
+    if (content.includes("@")) {
+      const mention = agentMention(
+        content,
+        [...this.agents.values()].map(({ info }) => ({
+          id: info.id,
+          name: this.displayName(info),
+          agentNumber: info.agentNumber,
+          autoNamed: info.autoNamed,
+          previousName: info.previousName,
+        })),
+      );
+      if (mention) {
+        if (!resolvedTarget && mention.ambiguous)
+          throw new Error(
+            "Multiple agents have this name. Choose an agent from @ or use its number, e.g. @#2.",
+          );
+        resolvedTarget ??= mention.agent?.id ?? mention.token;
+        cleanContent = (
+          content.slice(0, mention.start) + content.slice(mention.end).trimStart()
+        ).trim();
+      }
     }
 
     const agent = this.resolveAgent(resolvedTarget);
@@ -1456,7 +1525,7 @@ export class Workspace {
   // Who wrote a message, for quotes and forwards.
   private authorOf(msg: Pick<Message, "agentId" | "from">): { name: string; avatar: string } {
     const agent = msg.agentId ? this.agents.get(msg.agentId) : undefined;
-    if (agent) return { name: agent.info.name, avatar: agent.info.avatar };
+    if (agent) return { name: this.displayName(agent.info), avatar: agent.info.avatar };
     if (msg.from) return { name: originLabel(msg.from), avatar: "◆" };
     return { name: "User", avatar: "👤" };
   }
@@ -1849,7 +1918,7 @@ export class Workspace {
     // A message waiting for the agent resumes it as well as a carry-on.
     if (this.messages.some((m) => m.status === "queued" && m.queuedFor === agentId)) return false;
     this.pushSystemMessage(
-      `↻ **${entry.info.name}** was told to carry on where the usage limit cut it off.`,
+      `↻ **${this.displayName(entry.info)}** was told to carry on where the usage limit cut it off.`,
     );
     void this.dispatchPrompt(
       entry,
@@ -2025,7 +2094,9 @@ export class Workspace {
       duration_ms: 0,
     };
     this.settleStale(entry);
-    this.pushSystemMessage(`${entry.info.avatar} **${entry.info.name}** context cleared`);
+    this.pushSystemMessage(
+      `${entry.info.avatar} **${this.displayName(entry.info)}** context cleared`,
+    );
     return true;
   }
 
@@ -2036,6 +2107,7 @@ export class Workspace {
   agentInfo(a: AgentEntry): AgentRuntimeInfo {
     return {
       ...a.info,
+      name: this.displayName(a.info),
       busy: a.session.isRunning,
       state: this.agentState(a),
       activity: a.activity ?? null,
@@ -2072,6 +2144,7 @@ export class Workspace {
       cwd: this.cwd,
       git: this.git,
       pr: this.pr,
+      nextAgentNumber: this.nextAgentNumber,
       agents: [...this.agents.values()].map((a) => this.agentInfo(a)),
       messages: includeMessages ? this.messages : [],
       createdAt: this.createdAt,
@@ -2093,6 +2166,7 @@ export class Workspace {
       project: this.project,
       hostId: this.hostId,
       cwd: this.cwd,
+      nextAgentNumber: this.nextAgentNumber,
       agents: [...this.agents.values()].map((a) => {
         const session = a.session.getState();
         // Account tokens and provider keys: recomputed from config.toml on
@@ -2169,13 +2243,34 @@ export class Workspace {
     );
 
     const host = hostRegistry.get(hostId) ?? hostRegistry.getDefault()!;
+    // Old files have no numbers. Restore in the original insertion order.
     for (const agentState of state.agents) {
+      const agentNumber = agentState.agentNumber ?? ws.nextAgentNumber;
+      ws.nextAgentNumber = Math.max(ws.nextAgentNumber, agentNumber + 1);
       const session = host.restoreSession(agentState.id, agentState.session);
       const handler = ws.attachSession(agentState.id, session);
+      // Recognize only the previous generated format, keeping custom names.
+      // Retain the old address for drafts and mentions in existing messages.
+      const model = findModelOption(agentState.model);
+      const level = agentState.session.config.effort || model?.effort || model?.defaultEffort;
+      const generated =
+        model && [harnessNames[model.backend], model.label, level].filter(Boolean).join(" + ");
+      const legacyLead =
+        ws.projectLink?.role === "lead" &&
+        agentState.isDefault &&
+        agentState.name === "Lead" &&
+        agentState.avatar !== "L";
+      const migrate =
+        agentState.autoNamed === undefined && (legacyLead || agentState.name === generated);
+      const autoNamed = agentState.autoNamed ?? migrate;
+      const previousName = migrate ? agentState.name : agentState.previousName;
       ws.agents.set(agentState.id, {
         info: {
           id: agentState.id,
-          name: agentState.name,
+          agentNumber,
+          autoNamed,
+          name: autoNamed ? defaultAgentName(agentState.model, agentNumber) : agentState.name,
+          ...(previousName && { previousName }),
           model: agentState.model,
           avatar: agentState.avatar,
           color: agentState.color,
@@ -2200,6 +2295,7 @@ export class Workspace {
       }
     }
 
+    ws.nextAgentNumber = Math.max(ws.nextAgentNumber, state.nextAgentNumber ?? 1);
     return ws;
   }
 }

@@ -1,15 +1,3 @@
-export interface AgentPreset {
-  name: string;
-  avatar: string;
-  color: string;
-}
-
-export const AGENT_PRESETS: AgentPreset[] = [
-  { name: "Kisara", avatar: "avatars/Kisara.jpg", color: "#D8A0D8" },
-  { name: "Isla", avatar: "avatars/Isla.jpg", color: "#C0C0C0" },
-  { name: "Alice", avatar: "avatars/Alice.jpg", color: "#F0D264" },
-];
-
 export type Backend = "claude" | "codex" | "cursor" | "agy";
 
 export interface ModelOption {

@@ -54,12 +54,44 @@ describe("a folder's project", () => {
     expect(manager.ensureFor(repo).id).toBe(project.id);
     expect(manager.ensureFor(path.join(base, "clice-fix")).id).toBe(project.id);
     expect(manager.list()).toHaveLength(1);
-    expect(() => manager.create("again", repo)).toThrow(`${repo} is already the project "clice"`);
+    const other = manager.create("again", repo);
+    expect(other.leadWorkspaceId).not.toBe(project.leadWorkspaceId);
+    expect(() => manager.ensureFor(repo)).toThrow(/Multiple projects/);
+    expect(manager.ensureFor(repo, undefined, other.id).id).toBe(other.id);
 
     // Outside git a folder is its own repository.
     const notes = path.join(base, "notes");
     fs.mkdirSync(notes);
     expect(manager.ensureFor(notes)).toMatchObject({ name: "notes", root: notes });
+  });
+
+  it("keeps same-folder boards, leads and restored sessions separate", async () => {
+    const { manager, root, old, workspaces, call, restart } = setup();
+    const a = manager.create("A", root);
+    const b = manager.create("B", root);
+    const leadA = workspaces.get(a.leadWorkspaceId!)!;
+    const leadB = workspaces.get(b.leadWorkspaceId!)!;
+    for (const [lead, title] of [
+      [leadA, "First"],
+      [leadB, "Second"],
+    ] as const) {
+      await call(lead, "write_objective", { id: "core/shared", title, goal: title });
+    }
+    expect(await call(leadA, "list_objectives")).toContain("First");
+    expect(await call(leadA, "list_objectives")).not.toContain("Second");
+    expect(await call(leadB, "list_objectives")).toContain("Second");
+    expect(await call(leadA, "project_status")).toContain("in use by another project");
+    const unlinked = old("legacy", root, [], false);
+    const back = restart(leadB);
+    manager.adoptAll();
+    expect(back.projectLink).toEqual({ projectId: b.id, role: "lead" });
+    expect(unlinked.projectLink).toBeUndefined();
+    manager.setArchived(a.id, true);
+    expect(back.isArchived).toBe(false);
+    expect(manager.ensureFor(root, undefined, b.id).id).toBe(b.id);
+    expect(a.archivedAt).toBeTruthy();
+    manager.delete(a.id);
+    expect(manager.list()).toMatchObject([{ id: b.id, objectives: [{ title: "Second" }] }]);
   });
 
   it("takes the name it is given when it comes into being, the folder's otherwise", () => {
@@ -86,10 +118,15 @@ describe("a folder's project", () => {
     expect(workspaces.get(clice2.leadWorkspaceId!)!.isArchived).toBe(true);
     // The lead started none of them: none reports to it.
     expect([live, past].map((w) => w.projectLink)).toEqual([
-      { projectId: repo.id, role: "worker", unreported: true },
-      { projectId: repo.id, role: "worker", unreported: true },
+      { projectId: repo.id, role: "worker", workerIndex: 0, unreported: true },
+      { projectId: repo.id, role: "worker", workerIndex: 1, unreported: true },
     ]);
-    expect(stale.projectLink).toEqual({ projectId: clice2.id, role: "worker", unreported: true });
+    expect(stale.projectLink).toEqual({
+      projectId: clice2.id,
+      role: "worker",
+      workerIndex: 0,
+      unreported: true,
+    });
     expect(past.isArchived).toBe(true);
     // Once is enough: nothing is left out the second time.
     const count = workspaces.size;
@@ -108,7 +145,12 @@ describe("a folder's project", () => {
     manager.restored(w);
     const project = manager.list()[0];
     expect(project.root).toBe(root);
-    expect(w.projectLink).toEqual({ projectId: project.id, role: "worker", unreported: true });
+    expect(w.projectLink).toEqual({
+      projectId: project.id,
+      role: "worker",
+      workerIndex: 0,
+      unreported: true,
+    });
     const tools = manager.toolsFor(w)!.tools.map((t) => t.name);
     expect(tools).toContain("search_history");
     expect(tools).not.toContain("finish_task");

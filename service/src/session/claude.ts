@@ -161,7 +161,7 @@ export interface SessionConfig {
   goal?: string;
   permissionMode?: string;
   systemPrompt?: string;
-  // Cursor: the agent and a hash of the panel instructions its conversation
+  // Cursor and Codex track a hash of the panel instructions the conversation
   // was last given, so a restart does not give them again.
   panelInstructions?: string;
   providerEnv?: Record<string, string>;

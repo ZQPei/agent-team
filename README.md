@@ -15,11 +15,21 @@ them.
 
 ## How the team works
 
-- **Projects and leads** — a project is a repository with a lead session. You
-  talk the work over with the lead; it starts worker sessions with a
-  complete, self-contained task through the panel's own MCP tools, in the
-  repository or one of a few worktrees it reuses rather than making one per
-  session. It never starts work you did not ask for.
+- **Projects and leads** — click **+** beside **Workspaces** to create a
+  project with its own lead, objectives, issues and notes. Several projects can
+  use the same folder. Click **+** next to a project to add a session to that
+  specific project. The lead can also start workers on request. Files, Git
+  branches and staged changes are shared in the same checkout. Use separate
+  worktrees for concurrent edits.
+- **Agent names** — agents in the lead session display `[Lead]`. Worker
+  sessions are numbered from `[Worker-0]` within each project, including
+  manually created sessions. Default names combine the model code and a
+  stable number within the session, such as `Neon-01`, `Astra-02`, `Carbon-03`.
+  Switching models updates the code and preserves the number. Custom names
+  stay unchanged. Use `@Astra-02`, `@02` or `@#2` to address the second agent.
+  Removing agents never recycles numbers. The first agent starts as Main.
+  Choose a different Main in the session’s agent menu to change the default
+  recipient.
 - **Autonomous workers** — a worker decides what it can itself and asks you,
   in its own session, what is yours to decide; the sidebar marks it
   "your turn". When the task is done it reports to the lead with

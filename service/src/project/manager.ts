@@ -1,7 +1,8 @@
+import { agentIdentity } from "../../../shared/agent";
 import * as os from "os";
 import * as path from "path";
 import {
-  AGENT_PRESETS,
+  findModelOption,
   MODEL_OPTIONS,
   effortLevelsForModel,
   type Backend,
@@ -9,7 +10,7 @@ import {
 import { resolveWorkspacePath } from "../repo/dirs";
 import { gitHead, repositoryRoot } from "../repo/git";
 import { checkWorkspaceMembership, onHistoryRecovery } from "../workspace/state";
-import type { Workspace } from "../workspace/workspace";
+import type { ProjectLink, Workspace } from "../workspace/workspace";
 import { ProjectStore, type Project } from "./store";
 import type { Stamp } from "./objectives";
 import { locate, type IssueModule, type ModuleEntry } from "./issues";
@@ -144,8 +145,6 @@ export class ProjectManager {
     if (!this.enabledModels().includes(model)) {
       throw new Error(`Unknown model for a lead: ${model}`);
     }
-    const taken = this.store.list().find((p) => p.root === root);
-    if (taken) throw new Error(`${root} is already the project "${taken.name}"`);
     const project = this.store.create(name, root);
     let lead: Workspace | undefined;
     try {
@@ -156,9 +155,9 @@ export class ProjectManager {
       project.leadWorkspaceId = lead.id;
       this.store.save(project);
       this.registry.issues(project.id);
-      const preset = AGENT_PRESETS[0];
       const effort = model === defaults.model ? defaults.effort : undefined;
-      this.host.addAgent(lead, "Lead", model, preset.avatar, preset.color, effort);
+      const preset = agentIdentity(findModelOption(model)!.backend);
+      this.host.addAgent(lead, preset.name, model, preset.avatar, preset.color, effort);
       this.registry.changed(project.id);
     } catch (e) {
       try {
@@ -171,24 +170,38 @@ export class ProjectManager {
     return project;
   }
 
-  // Every folder is part of a project, the one of its repository (a git
-  // worktree's is the checkout it was added to); the first workspace there
-  // brings the project and its lead into being, named `name` or after the
-  // folder. The lead runs nothing until it is written to.
-  ensureFor(cwd: string, name?: string): Project {
-    const root = repositoryRoot(cwd);
-    const project =
-      this.store.list().find((p) => p.root === root) ??
-      this.create(name?.trim() || path.basename(root) || root, root);
-    // Work there again brings an archived project back.
+  // New clients identify a project explicitly. Keep path inference for older
+  // clients and workspaces that predate project links, only when unambiguous.
+  private atRoot(root: string): Project[] {
+    return this.store.list().filter((p) => p.root === root);
+  }
+
+  ensureFor(cwd: string, name?: string, projectId?: string): Project {
+    let project: Project;
+    if (projectId !== undefined) {
+      project = this.require(projectId);
+    } else {
+      const root = repositoryRoot(cwd);
+      const matches = this.atRoot(root);
+      if (matches.length > 1)
+        throw new Error("Multiple projects share this folder. Choose a project.");
+      project = matches[0] ?? this.create(name?.trim() || path.basename(root) || root, root);
+    }
     if (project.archivedAt) this.setArchived(project.id, false);
     return project;
   }
 
-  // Every workspace is a session of its folder's project: those from before
-  // projects join theirs (made for them if need be) as archived or live
-  // sessions, as they are. A project made only for archived ones starts
-  // archived itself.
+  // The index belongs to the session, including while archived. Never renumber
+  // existing workers when a sibling disappears or the sidebar reorders.
+  workerLink(projectId: string): ProjectLink {
+    let workerIndex = 0;
+    for (const w of this.sessions.workers(projectId)) {
+      workerIndex = Math.max(workerIndex, (w.projectLink?.workerIndex ?? -1) + 1);
+    }
+    return { projectId, role: "worker", workerIndex };
+  }
+
+  // Leave legacy sessions unassigned if their folder has multiple projects.
   adoptAll(): void {
     const byRoot = new Map<string, Workspace[]>();
     const roots = new Map<string, string>();
@@ -196,6 +209,14 @@ export class ProjectManager {
       const link = w.projectLink;
       if (link) {
         const deleted = this.store.isDeleted(link.projectId);
+        if (
+          link.role === "worker" &&
+          link.workerIndex === undefined &&
+          this.store.get(link.projectId)
+        ) {
+          link.workerIndex = this.workerLink(link.projectId).workerIndex;
+          this.host.saveWorkspaceNow(w);
+        }
         if (deleted || (link.role === "worker" && link.unreported)) {
           this.reconcileRestored(w, deleted);
         }
@@ -206,13 +227,15 @@ export class ProjectManager {
       byRoot.set(root, [...(byRoot.get(root) ?? []), w]);
     }
     for (const [root, list] of byRoot) {
-      let project = this.store.list().find((p) => p.root === root);
+      const matches = this.atRoot(root);
+      if (matches.length > 1) continue;
+      let project = matches[0];
       if (!project) {
         project = this.create(path.basename(root) || root, root);
         if (list.every((w) => w.isArchived)) this.setArchived(project.id, true);
       }
       for (const w of list) {
-        w.projectLink = { projectId: project.id, role: "worker", unreported: true };
+        w.projectLink = { ...this.workerLink(project.id), unreported: true };
         const tools = this.toolsFor(w);
         for (const a of w.agents.values()) a.session.setPanelTools?.(tools);
         this.host.saveWorkspaceNow(w);
@@ -280,8 +303,9 @@ export class ProjectManager {
       if (this.store.get(id)?.archivedAt) this.setArchived(id, false);
       return;
     }
+    if (this.atRoot(repositoryRoot(w.cwd)).length > 1) return;
     const project = this.ensureFor(w.cwd);
-    w.projectLink = { projectId: project.id, role: "worker", unreported: true };
+    w.projectLink = { ...this.workerLink(project.id), unreported: true };
     const tools = this.toolsFor(w);
     for (const a of w.agents.values()) a.session.setPanelTools?.(tools);
     this.host.saveWorkspaceNow(w);
@@ -292,10 +316,12 @@ export class ProjectManager {
     const project = this.require(id);
     const trimmed = name.trim();
     if (!trimmed) throw new Error("A project needs a name");
+    const previousLeadName = `${project.name} · lead`;
     project.name = trimmed;
     this.store.save(project);
     const lead = this.sessions.leadOf(id);
-    if (lead) {
+    // A manually renamed session keeps its title when the project changes.
+    if (lead?.name === previousLeadName) {
       lead.name = `${trimmed} · lead`;
       this.host.saveWorkspaceNow(lead);
       this.host.workspaceChanged(lead);
@@ -475,10 +501,9 @@ export class ProjectManager {
     }
 
     const effort = a.effort ?? (model === defaults.model ? defaults.effort : undefined);
-    const preset = AGENT_PRESETS[this.sessions.workers(projectId).length % AGENT_PRESETS.length];
+    const preset = agentIdentity(findModelOption(model)!.backend);
     const w = this.host.createWorkspace(a.title, cwd, {
-      projectId,
-      role: "worker",
+      ...this.workerLink(projectId),
       ...(a.isolated && { isolated: true }),
     });
     try {
