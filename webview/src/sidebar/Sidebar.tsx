@@ -65,7 +65,7 @@ export interface SidebarProps {
   onJump: (wsId: string, msgId: string) => void;
   onCreate: () => void;
   // Create a workspace in a group's folder (the "+" on the group header).
-  onCreateIn: (cwd: string) => void;
+  onCreateIn: (cwd: string, projectId?: string) => void;
   onReplayDemo: () => void;
   // Save a layout snapshot on the server (see debugSnapshot.ts).
   onDebugSnapshot: () => void;
@@ -285,7 +285,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
               aria-label={
                 g.project ? `New session in ${g.project.name}` : `New workspace in ${g.key}`
               }
-              onClick={() => p.onCreateIn(g.project?.root ?? g.key)}
+              onClick={() => g.project ? p.onCreateIn(g.project.root, g.project.id) : p.onCreateIn(g.key)}
             >
               <Icon name="plus" />
             </button>

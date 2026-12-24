@@ -1,9 +1,10 @@
+import { HarnessBadge } from "../workspace/HarnessBadge";
 import { useLayoutEffect, useRef } from "react";
 import type { Server, Workspace } from "../state/useServer";
 import { agentQueues } from "../workspace/agents";
 import { Icon } from "../panels/Icon";
 import { extractImageFiles } from "../chat/clipboard";
-import { AgentAvatar } from "../workspace/avatar";
+import { AgentAvatar, UserAvatar } from "../workspace/avatar";
 import { shortModel } from "../format";
 import { originLabel } from "../chat/messages";
 import { recipientFor } from "../chat/multiSelect";
@@ -156,6 +157,7 @@ function ComposerInput({
   } = picks;
   const {
     mentionAgents,
+    mentionName,
     filteredCmds,
     selected,
     apply,
@@ -192,7 +194,13 @@ function ComposerInput({
             <div className="quote-bar">
               <div className="quote-bar-content">
                 <span className="quote-bar-agent">
-                  {qa ? <AgentAvatar agent={qa} size={16} /> : quotedMsg.from ? "◆" : "👤"}{" "}
+                  {qa ? (
+                    <AgentAvatar agent={qa} size={16} />
+                  ) : quotedMsg.from ? (
+                    "◆"
+                  ) : (
+                    <UserAvatar size={16} />
+                  )}{" "}
                   {qa?.name ?? (quotedMsg.from ? originLabel(quotedMsg.from) : "User")}
                 </span>
                 <span className="quote-bar-preview">
@@ -237,11 +245,12 @@ function ComposerInput({
               className={`mention-item ${i === selected ? "active" : ""}`}
               onMouseDown={(e) => {
                 e.preventDefault();
-                apply(a.name);
+                apply(mentionName(a));
               }}
             >
               <AgentAvatar agent={a} size={20} />
               <span className="mention-name">{a.name}</span>
+              <HarnessBadge backend={backendOfModel(a.model, models)} />
               <span
                 className={`mention-model mb-${backendOfModel(a.model, models)}`}
                 title={a.model}

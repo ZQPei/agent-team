@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useReducer } from "react";
 import type {
-  AgentPreset,
   ModelOption,
   CommandInfo,
   HostInfo,
@@ -34,7 +33,6 @@ export function useServer() {
   const apply = useCallback((batch: PendingEvent[]) => dispatch({ type: "batch", batch }), []);
   const scheduler = useStreamScheduler(apply);
   const markLoading = useCallback((wsId: string) => dispatch({ type: "loading", wsId }), []);
-  const [presets, setPresets] = useState<AgentPreset[]>([]);
   const [models, setModels] = useState<ModelOption[]>([]);
   const [commands, setCommands] = useState<CommandInfo[]>([]);
   const [accounts, setAccounts] = useState<string[]>([]);
@@ -79,7 +77,6 @@ export function useServer() {
           dispatch({ type: "frame", frame: msg });
           dispatchProject(msg);
           const config = msg.config as {
-            presets: AgentPreset[];
             models: ModelOption[];
             commands: CommandInfo[];
             hosts: Record<string, HostConfig>;
@@ -88,7 +85,6 @@ export function useServer() {
             archiveAfterDays?: number;
             voiceEnabled?: boolean;
           };
-          setPresets(config.presets);
           setModels(config.models);
           setAccounts(config.accounts ?? []);
           setDefaultAccountState(config.defaultAccount ?? null);
@@ -222,7 +218,6 @@ export function useServer() {
           MOCK_WORKSPACES,
           MOCK_PROJECT_WORKSPACES,
           MOCK_PROJECTS,
-          MOCK_PRESETS,
           MOCK_MODELS,
           MOCK_SYSTEM_STATUS,
         }) => {
@@ -232,7 +227,6 @@ export function useServer() {
             frame: { type: "init", workspaces: [...MOCK_WORKSPACES, ...MOCK_PROJECT_WORKSPACES] },
           });
           dispatchProject({ type: "init", projects: MOCK_PROJECTS });
-          setPresets(MOCK_PRESETS);
           setModels(MOCK_MODELS);
           setSystemStatus(MOCK_SYSTEM_STATUS);
 
@@ -261,7 +255,6 @@ export function useServer() {
     issues,
     connected,
     generation,
-    presets,
     models,
     commands,
     hosts,

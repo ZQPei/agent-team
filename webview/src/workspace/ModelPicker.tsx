@@ -1,23 +1,31 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { ModelOption } from "../state/useServer";
 
-export const BACKEND_GROUPS: Array<{
-  backend: ModelOption["backend"];
-  label: string;
-  defaultFolded?: boolean;
-}> = [
-  { backend: "agy", label: "Antigravity" },
-  { backend: "codex", label: "Codex" },
-  { backend: "claude", label: "Claude", defaultFolded: true },
-  { backend: "cursor", label: "Cursor", defaultFolded: true },
+import { harnessNames } from "../../../shared/agent";
+export const BACKEND_GROUPS = (["cursor", "codex", "agy"] as const).map((backend) => ({
+  backend,
+  label: harnessNames[backend],
+}));
+// This is a display preference only. Keep the configured default and all
+// unpinned models in their original order.
+const cursorOrder = [
+  "cursor/gemini-4-neon",
+  "cursor/gemini-4-carbon",
+  "cursor/gemini-helium",
+  "cursor/gemini-4-hydrogen",
+  "cursor/auto",
 ];
+function cursorRank(model: ModelOption) {
+  const index = cursorOrder.indexOf(model.id);
+  return index < 0 ? cursorOrder.length : index;
+}
 
 export function defaultModelId(models: ModelOption[]): string {
   for (const g of BACKEND_GROUPS) {
     const first = models.find((m) => m.backend === g.backend);
     if (first) return first.id;
   }
-  return models[0]?.id ?? "";
+  return "";
 }
 
 export function backendOfModel(model: string, models: ModelOption[] = []): ModelOption["backend"] {
@@ -34,7 +42,7 @@ function initialFolded(): Record<ModelOption["backend"], boolean> {
     agy: false,
     codex: false,
     claude: true,
-    cursor: true,
+    cursor: false,
   };
 }
 
@@ -72,6 +80,8 @@ export function ModelPicker({
   onOpenChange: (open: boolean) => void;
   onChange: (modelId: string) => void;
 }) {
+  const [filter, setFilter] = useState("");
+  const [query, setQuery] = useState("");
   const [folded, setFolded] = useState<Record<ModelOption["backend"], boolean>>(initialFolded);
   const [menuStyle, setMenuStyle] = useState<CSSProperties | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -125,12 +135,17 @@ export function ModelPicker({
 
   useEffect(() => {
     if (!open) return;
+    if (value === "cursor/auto") return;
     menuRef.current
       ?.querySelector<HTMLElement>(".model-picker-option.selected")
       ?.scrollIntoView?.({ block: "nearest" });
   }, [open, value]);
 
   useEffect(() => {
+    if (!open) {
+      setQuery("");
+      setFilter("");
+    }
     if (prevOpenRef.current && !open && menuFocusedRef.current) {
       menuFocusedRef.current = false;
       triggerRef.current?.focus();
@@ -150,15 +165,27 @@ export function ModelPicker({
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [open, onOpenChange]);
 
-  const groups = BACKEND_GROUPS.map((g) => ({
-    ...g,
-    items: models.filter((m) => m.backend === g.backend),
-  })).filter((g) => g.items.length > 0);
+  const search = query.trim().toLowerCase();
+  const available = BACKEND_GROUPS.filter((g) => models.some((m) => m.backend === g.backend));
+  const groups = available
+    .filter((g) => !filter || filter === g.backend)
+    .map((g) => {
+      const items = models.filter(
+        (m) =>
+          m.backend === g.backend &&
+          [g.label, m.id, m.label].join(" ").toLowerCase().includes(search),
+      );
+      if (g.backend === "cursor") items.sort((a, b) => cursorRank(a) - cursorRank(b));
+      return { ...g, items };
+    })
+    .filter((g) => g.items.length > 0);
 
   const selected = models.find((m) => m.id === value);
   const selectedGroup = BACKEND_GROUPS.find((g) => g.backend === selected?.backend);
 
-  const visibleIds = groups.flatMap((g) => (folded[g.backend] ? [] : g.items.map((m) => m.id)));
+  const visibleIds = groups.flatMap((g) =>
+    !search && folded[g.backend] ? [] : g.items.map((m) => m.id),
+  );
 
   const stepSelection = (delta: number) => {
     if (visibleIds.length === 0) return;
@@ -220,14 +247,53 @@ export function ModelPicker({
             }
           }}
         >
+          <div className="model-filter">
+            {available.length > 1 && (
+              <div className="model-filters">
+                {[{ backend: "", label: "All" }, ...available].map((g) => (
+                  <button
+                    type="button"
+                    key={g.backend}
+                    aria-pressed={filter === g.backend}
+                    onClick={() => {
+                      setFilter(g.backend);
+                      if (g.backend) setFolded((prev) => ({ ...prev, [g.backend]: false }));
+                      if (menuRef.current) menuRef.current.scrollTop = 0;
+                    }}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <input
+              type="search"
+              placeholder="Search models"
+              aria-label="Search models"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                if (menuRef.current) menuRef.current.scrollTop = 0;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && visibleIds.length) {
+                  e.preventDefault();
+                  onChange(visibleIds[0]);
+                  onOpenChange(false);
+                }
+              }}
+            />
+          </div>
+          {groups.length === 0 && <div className="model-empty">No matching models</div>}
           {groups.map((g) => {
-            const isFolded = folded[g.backend];
+            const isFolded = !search && folded[g.backend];
             return (
               <div key={g.backend} className="model-picker-group" data-backend={g.backend}>
                 <button
                   type="button"
                   className="model-picker-group-head"
                   aria-expanded={!isFolded}
+                  disabled={!!search}
                   onClick={() => setFolded((prev) => ({ ...prev, [g.backend]: !prev[g.backend] }))}
                 >
                   <span className="model-picker-arrow" aria-hidden="true">

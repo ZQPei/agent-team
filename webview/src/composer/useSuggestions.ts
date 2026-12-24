@@ -1,3 +1,5 @@
+import { agentTag, harnessNames, numberName, withoutRole } from "../../../shared/agent";
+import { backendOfModel } from "../workspace/ModelPicker";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Workspace, CommandInfo } from "../state/useServer";
 import { isImeKeyEvent } from "../chat/ime";
@@ -5,7 +7,7 @@ import type { ComposerState } from "./useComposer";
 
 function tokenAt(text: string, caret: number) {
   const before = text.slice(0, caret);
-  const match = before.match(/(?:^|\s)@([\p{L}\p{N}_-]*)$/u) ?? before.match(/^\/([\w-]*)$/);
+  const match = before.match(/(?:^|\s)@(#?[\p{L}\p{N}_-]*)$/u) ?? before.match(/^\/([\w-]*)$/);
   if (!match) return null;
   const start = caret - match[1].length - 1;
   const end = caret + (text.slice(caret).match(/^[\p{L}\p{N}_-]* ?/u)?.[0].length ?? 0);
@@ -32,8 +34,16 @@ export function useSuggestions(
   const token = caret === null || pickMode ? null : tokenAt(text, caret);
   const mentionAgents =
     token?.prefix === "@"
-      ? activeWs.agents.filter((a) => a.name.toLowerCase().startsWith(token.query))
+      ? activeWs.agents.filter(
+          (a) =>
+            withoutRole(a.name).toLowerCase().startsWith(token.query) ||
+            harnessNames[backendOfModel(a.model)].toLowerCase().startsWith(token.query) ||
+            (a.autoNamed && a.agentNumber && numberName(a.agentNumber).startsWith(token.query)) ||
+            (a.agentNumber ? "#" + a.agentNumber : agentTag(a.name))?.startsWith(token.query),
+        )
       : [];
+  const mentionName = (a: Workspace["agents"][number]) =>
+    a.autoNamed ? withoutRole(a.name) : a.name;
   const filteredCmds =
     token?.prefix === "/"
       ? commands.filter((c) => c.name.toLowerCase().startsWith(token.query))
@@ -57,7 +67,8 @@ export function useSuggestions(
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
         const choice = choices[selected];
-        if (choice) apply(choice.name);
+        if (choice)
+          apply(token?.prefix === "@" ? mentionName(mentionAgents[selected]) : choice.name);
         return;
       }
       if (e.key === "Escape") {
@@ -78,6 +89,7 @@ export function useSuggestions(
   };
   return {
     mentionAgents,
+    mentionName,
     filteredCmds,
     selected,
     apply,

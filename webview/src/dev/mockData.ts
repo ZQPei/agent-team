@@ -1,11 +1,4 @@
-import type {
-  Workspace,
-  SystemStatus,
-  AgentPreset,
-  ModelOption,
-  Objective,
-  Project,
-} from "../state/useServer";
+import type { Workspace, SystemStatus, ModelOption, Objective, Project } from "../state/useServer";
 
 const MOCK_AGENTS = [
   {
@@ -175,12 +168,6 @@ export const MOCK_SYSTEM_STATUS: SystemStatus = {
   hostname: "dev-machine",
   quota: [],
 };
-
-export const MOCK_PRESETS: AgentPreset[] = [
-  { name: "Coder", avatar: "🧑‍💻", color: "#528bff" },
-  { name: "Reviewer", avatar: "🔍", color: "#e5c07b" },
-  { name: "Architect", avatar: "🏗️", color: "#c678dd" },
-];
 
 export const MOCK_MODELS: ModelOption[] = [
   { id: "claude-opus-5-5", label: "Opus 5.5", backend: "claude" },

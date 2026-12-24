@@ -1,3 +1,4 @@
+import { agentMention } from "../../../shared/agent";
 import type { AgentInfo, Message } from "../state/useServer";
 import { MARKDOWN_CHROME, codeText, fencedCode, selectionToMarkdown } from "./clipboard";
 import { originLabel } from "./messages";
@@ -110,11 +111,9 @@ export function recipientFor(
   agents: AgentInfo[],
   explicitText = "",
 ): { agent: AgentInfo | undefined; token: string | undefined } {
-  const mentionTarget = explicitText.match(/(?:^|\s)@(\S+)/)?.[1];
-  const agent =
-    agents.find((a) => a.name === mentionTarget || a.id === mentionTarget) ??
-    agents.find((a) => a.isDefault) ??
-    agents[0];
+  const mention = agentMention(explicitText, agents);
+  if (mention?.ambiguous) return { agent: undefined, token: undefined };
+  const agent = mention?.agent ?? agents.find((a) => a.isDefault) ?? agents[0];
   if (!agent) return { agent: undefined, token: undefined };
   const token = /\s/.test(agent.name) ? agent.id : agent.name;
   return { agent, token };

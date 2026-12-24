@@ -91,7 +91,7 @@ describe("project groups", () => {
     expect(header.querySelector(".ws-group-label")!.textContent).toBe("clice");
     expect(header.className).toContain("active");
     fireEvent.click(header.querySelector('[title="New session in clice"]')!);
-    expect(props.onCreateIn).toHaveBeenCalledWith("/repo/clice");
+    expect(props.onCreateIn).toHaveBeenCalledWith("/repo/clice", "p1");
     const names = [...container.querySelectorAll(".task-name-text")].map((e) => e.textContent);
     expect(names).toEqual(["modules"]);
     // Unfolded, its sessions are in view: no count of them.
@@ -342,9 +342,19 @@ describe("project frames", () => {
     const { result } = renderHook(() => useServer());
     const ws = FakeSocket.instances.at(-1)!;
     act(() => ws.open());
+    result.current.createWorkspace("Second", "/repo/clice", "local");
+    result.current.createWorkspace("Notes", "/repo/clice", "local", "p2");
     result.current.renameProject("p1", "clice 2");
     result.current.deleteProject("p1");
     expect(ws.frames()).toEqual([
+      { type: "create_project", name: "Second", path: "/repo/clice" },
+      {
+        type: "create_workspace",
+        name: "Notes",
+        path: "/repo/clice",
+        hostId: "local",
+        projectId: "p2",
+      },
       { type: "rename_project", projectId: "p1", name: "clice 2" },
       { type: "delete_project", projectId: "p1" },
     ]);
@@ -352,7 +362,7 @@ describe("project frames", () => {
 });
 
 describe("CreateWorkspaceDialog", () => {
-  it("makes a workspace: every folder is a project, so there is no project option", () => {
+  it("defaults to a new project with the folder name", () => {
     const onCreate = vi.fn();
     const { getByPlaceholderText, getByText, queryByRole } = render(
       <CreateWorkspaceDialog

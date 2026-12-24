@@ -1,3 +1,5 @@
+import { displayAvatar } from "../../workspace/avatar";
+import { agentMention } from "../../../../shared/agent";
 import { useEffect, useState } from "react";
 import type { AgentInfo, Message, StreamEvent } from "../../state/useServer";
 import { formatTokens } from "../../format";
@@ -7,13 +9,12 @@ export const CALL_SHOWN_AFTER_S = 3;
 const WAIT_SHOWN_AFTER_MS = 5000;
 
 export function renderMentionContent(content: string, agents: AgentInfo[]) {
-  const match = content.match(/^@(\S+)(\s+|$)/);
-  if (!match) {
+  const match = agentMention(content, agents);
+  if (!match || match.start !== 0) {
     return <MdBlock>{content}</MdBlock>;
   }
-  const mentionName = match[1];
-  const rest = content.slice(match[0].length);
-  const mentioned = agents.find((a) => a.name === mentionName);
+  const { token: mentionName, agent: mentioned } = match;
+  const rest = content.slice(match.end).trimStart();
   return (
     <>
       <span
@@ -27,21 +28,16 @@ export function renderMentionContent(content: string, agents: AgentInfo[]) {
   );
 }
 
-// Effort, fast mode and context occupancy line under an agent message
+// Fast mode and context occupancy line under an agent message
 // header. Thinking time and tokens show on the blocks in the steps.
 export function MessageStatus({ msg }: { msg: Message }) {
-  if (!msg.effort && !msg.fast && !msg.context) return null;
+  if (!msg.fast && !msg.context) return null;
   const ctx = msg.context;
   const pct =
     ctx && ctx.window > 0 ? Math.min(100, Math.round((ctx.tokens / ctx.window) * 100)) : null;
   const tone = pct == null ? "" : pct >= 90 ? " ctx-high" : pct >= 70 ? " ctx-warn" : "";
   return (
     <div className="message-status">
-      {msg.effort && (
-        <span className="status-chip" title="Reasoning effort">
-          effort {msg.effort}
-        </span>
-      )}
       {msg.fast && (
         <span className="status-chip fast-chip" title="Fast mode">
           ⚡ fast
@@ -126,7 +122,12 @@ export function WaitingIndicator({
 // **Alice** joined the team"): an image, not text to show.
 export function systemAvatar(content: string): [string | null, string] {
   const m = /^(avatars\/[^\s]+\.(?:jpe?g|png|webp|gif)) (.*)$/is.exec(content);
-  return m ? [m[1], m[2]] : [null, content];
+  if (m) return [m[1], m[2]];
+  // Join, leave and reset notices carry a snapshot of the avatar as text.
+  const notice = /^([a-z]) \*\*(.+?)\*\* (?:joined the team|left the team|context cleared)$/i.exec(
+    content,
+  );
+  return [null, notice ? displayAvatar(notice[2], notice[1]) + content.slice(1) : content];
 }
 
 export interface MessageSegment {
@@ -141,6 +142,7 @@ export function buildMessageSegments(
   body: string,
   detailEvents: StreamEvent[],
   streaming: boolean,
+  model?: string,
 ): { segments: MessageSegment[]; joinsLastEvents: boolean } {
   const segments: MessageSegment[] = [];
   let joinsLastEvents = false;
@@ -178,8 +180,22 @@ export function buildMessageSegments(
   if (uniqueOffsets.length > 0) {
     let prevOff = 0;
     for (const off of uniqueOffsets) {
-      const text = body.substring(prevOff, off).trim();
+      let text = body.substring(prevOff, off).trim();
       const evtsAtOff = detailEvents.filter((e) => offsetOf(e) === off);
+      // Older Cursor CLI turns saved the first progress paragraph twice at
+      // a tool boundary. Collapse only exact long echoes for display, after
+      // splitting by the original offsets. Keep history and the final answer intact.
+      if (
+        !streaming &&
+        prevOff === 0 &&
+        model?.startsWith("cursor/") &&
+        text.length >= 80 &&
+        !text.includes("\n") &&
+        evtsAtOff.some((e) => e.kind === "tool_use" && e.toolName?.endsWith("ToolCall"))
+      ) {
+        const half = text.slice(0, text.length / 2);
+        if (half + half === text) text = half;
+      }
       segments.push({ text, events: evtsAtOff });
       prevOff = off;
     }

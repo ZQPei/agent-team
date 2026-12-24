@@ -51,6 +51,7 @@ const actions = (): AgentPopoverActions => ({
   onStop: vi.fn(),
   onAddAgent: vi.fn(),
   onClearContext: vi.fn(),
+  onSetDefaultAgent: vi.fn(),
   onRemoveAgent: vi.fn(),
   onSetModel: vi.fn(),
   onSetEffort: vi.fn(),

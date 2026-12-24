@@ -510,13 +510,17 @@ describe("CreateWorkspaceDialog initial path", () => {
         onListDirs={() => {}}
         dirSuggestions={{ prefix: "", dirs: [] }}
         initialPath="/home/me/repo"
-        projectFolders={["/home/me/repo"]}
+        initialProjectId="p2"
+        projects={[
+          { name: "First", id: "p1", root: "/home/me/repo" },
+          { name: "Second", id: "p2", root: "/home/me/repo" },
+        ]}
       />,
     );
     expect(getByDisplayValue("/home/me/repo")).toBeTruthy();
     expect(getByPlaceholderText("repo")).toBeTruthy();
     fireEvent.click(getByText("Create"));
-    expect(onCreate).toHaveBeenCalledWith("repo", "/home/me/repo", "local", undefined);
+    expect(onCreate).toHaveBeenCalledWith("repo", "/home/me/repo", "local", "p2");
   });
 });
 
@@ -531,7 +535,7 @@ describe("message status row and timestamps", () => {
     events: [],
   };
 
-  it("shows effort and context occupancy under the header, colored by pressure", () => {
+  it("shows effort once beside the model and keeps context occupancy below", () => {
     const { container, rerender } = render(
       <MessageItem
         msg={{ ...base, effort: "high", context: { tokens: 84000, window: 200000 } }}
@@ -539,7 +543,8 @@ describe("message status row and timestamps", () => {
       />,
     );
     const row = container.querySelector(".message-status")!;
-    expect(row.textContent).toContain("effort high");
+    expect(container.querySelector(".message-model + .message-effort")?.textContent).toBe("high");
+    expect(row.textContent).not.toContain("high");
     expect(row.textContent).toContain("ctx 84k / 200k · 42%");
     expect(row.querySelector(".ctx-chip")!.className).not.toContain("ctx-warn");
     rerender(
@@ -582,7 +587,10 @@ describe("message status row and timestamps", () => {
   });
 
   it("keeps a timestamp on compact continuation messages", () => {
-    const { container } = render(<MessageItem msg={base} agents={[agent]} compact />);
+    const { container } = render(
+      <MessageItem msg={{ ...base, effort: "medium" }} agents={[agent]} compact />,
+    );
+    expect(container.querySelector(".compact-header .message-effort")?.textContent).toBe("medium");
     expect(container.querySelector(".message-header")).toBeNull();
     expect(container.querySelector(".compact-header .message-time")!.textContent).toMatch(/\d/);
   });

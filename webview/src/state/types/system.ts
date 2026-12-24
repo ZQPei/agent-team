@@ -37,12 +37,6 @@ export interface SystemStatus {
   quota: QuotaEntry[];
 }
 
-export interface AgentPreset {
-  name: string;
-  avatar: string;
-  color: string;
-}
-
 export interface ModelOption {
   id: string;
   label: string;

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, fireEvent, act } from "@testing-library/react";
 import { SubAgentItem, StepGroup, MessageItem, CreateWorkspaceDialog } from "../src/App";
+import { AgentAvatar } from "../src/workspace/avatar";
 import { HostInfo } from "../src/state/useServer";
 import { StreamEvent, Message, AgentInfo } from "../src/state/useServer";
 
@@ -119,6 +120,28 @@ describe("MessageItem", () => {
     expect(container.querySelector(".step-group")).toBeTruthy();
   });
 
+  it("collapses only an old Cursor progress echo before a tool, preserving the final answer", () => {
+    const progress = "I will inspect this project and then run the relevant tests.";
+    const content = progress + progress + "Complete. Complete.";
+    const events: StreamEvent[] = [
+      { kind: "tool_use", toolName: "readToolCall", content: "Read", contentOffset: 0 },
+      {
+        kind: "tool_use",
+        toolName: "grepToolCall",
+        content: "Search",
+        contentOffset: progress.length * 2,
+      },
+    ];
+    const item = (model: string) => (
+      <MessageItem msg={msg({ model, content, events })} agents={agents} />
+    );
+    const { container, rerender } = render(item("cursor/gpt-6.3-astra"));
+    expect(container.textContent?.split(progress)).toHaveLength(2);
+    expect(container.textContent).toContain("Complete. Complete.");
+    rerender(item("gpt-6.3-astra"));
+    expect(container.textContent).toContain(progress + progress);
+  });
+
   it("interleaves text segments and event groups by contentOffset", () => {
     const part1 = "Let me read the file first.";
     const part2 = "Done — the bug is in the parser.";
@@ -179,6 +202,90 @@ describe("MessageItem", () => {
     const who = container.querySelector(".forward-ref-agent")!;
     expect(who.textContent).toBe("Alice");
     expect(who.querySelector("img")!.getAttribute("src")).toBe("avatars/Alice.jpg");
+  });
+
+  it.each([
+    ["[Worker-2] Neon-01", "C", "N"],
+    ["[Lead] Astra-02", "C", "A"],
+    ["[Lead] Carbon-03", "A", "C"],
+    ["[Lead] Neon-01", "🔍", "🔍"],
+    ["[Worker-0] #2 Jarvis", "J", "J"],
+    ["[Worker-0] #3 Review", "🔍", "🔍"],
+  ])("shows the avatar of %s in replies and quotes", (name, avatar, expected) => {
+    const a = { ...agents[0], name, avatar };
+    const { container } = render(
+      <MessageItem
+        msg={msg({
+          agentId: a.id,
+          forwardRef: { messageId: "x", fromAgent: name, fromAvatar: avatar, preview: "prior" },
+        })}
+        agents={[a]}
+      />,
+    );
+    expect(container.querySelector(".message-avatar .agent-avatar")?.textContent).toBe(expected);
+    expect(container.querySelector(".forward-ref-agent .agent-avatar")?.textContent).toBe(expected);
+  });
+
+  it("shares avatar colors by model code across harnesses, names and settings", () => {
+    const first = {
+      ...agents[0],
+      name: "[Lead] Neon-01",
+      model: "cursor/gemini-4-neon",
+      avatar: "N",
+    };
+    const { container, rerender } = render(<AgentAvatar agent={first} />);
+    const background = () =>
+      container.querySelector<HTMLElement>(".agent-avatar")!.style.backgroundColor;
+    const neon = background();
+    const change = (model: string, name: string, color: string) => {
+      rerender(<AgentAvatar agent={{ ...first, model, name, color }} />);
+      return background();
+    };
+    const astra = change("gpt-6.3-astra[1m]", "Astra-02", "#51b79b");
+    expect(change("cursor/gpt-6.3-astra-high-fast", "[Worker-2] #3 Jarvis", "#729de0")).toBe(astra);
+    const carbon = change("cursor/gemini-4-carbon", "Carbon-04", "#729de0");
+    expect(new Set([neon, astra, carbon]).size).toBe(3);
+    expect(change("agy/gemini-4-neon", "Neon-09", "#ae91df")).toBe(neon);
+    const other = change("cursor/gpt-6.2-sol", "Sol-01", "#729de0");
+    expect(other).toBeTruthy();
+    expect(change("gpt-6.2-sol", "Sol-05", "#51b79b")).toBe(other);
+  });
+
+  it("keeps model colors in forwarded names after the original agent leaves", () => {
+    const agent = { ...agents[0], model: "gpt-6.3-astra", name: "Reviewer", avatar: "R" };
+    const { container } = render(
+      <MessageItem
+        msg={msg({
+          agentId: agent.id,
+          forwardRef: {
+            messageId: "x",
+            fromAgent: "[Worker-2] Astra-07",
+            fromAvatar: "C",
+            preview: "prior",
+          },
+        })}
+        agents={[agent]}
+      />,
+    );
+    const colors = [...container.querySelectorAll<HTMLElement>(".agent-avatar")].map(
+      (el) => el.style.backgroundColor,
+    );
+    expect(colors).toHaveLength(2);
+    expect(colors[1]).toBe(colors[0]);
+  });
+
+  it("uses the user image in quotes of user messages", () => {
+    const { container } = render(
+      <MessageItem
+        msg={msg({
+          forwardRef: { messageId: "x", fromAgent: "User", fromAvatar: "👤", preview: "hello" },
+        })}
+        agents={agents}
+      />,
+    );
+    expect(container.querySelector(".forward-ref-agent img")?.getAttribute("src")).toBe(
+      "avatars/user.webp",
+    );
   });
 
   it("wires cancel through to the owning agent", () => {
@@ -269,28 +376,29 @@ describe("CreateWorkspaceDialog", () => {
     expect(onCreate).toHaveBeenCalledWith("clice", "/home/ykiko/clice", "local", undefined);
   });
 
-  it("names the project a folder outside every project starts, and only that", () => {
+  it("can create a new project or target either project sharing its folder", () => {
     const onCreate = vi.fn();
-    const { getByPlaceholderText, queryByLabelText, getByLabelText, getByText } = render(
+    const { getByLabelText, getByText } = render(
       <CreateWorkspaceDialog
         hosts={hosts}
         onClose={() => {}}
         onCreate={onCreate}
         onListDirs={() => {}}
         dirSuggestions={{ prefix: "", dirs: [] }}
-        projectFolders={["/repo/clice", "/wt/clice-x"]}
+        projects={[
+          { id: "p1", name: "A", root: "/shared" },
+          { id: "p2", name: "B", root: "/shared" },
+        ]}
       />,
     );
-    const pathInput = getByPlaceholderText("~/workspace/...");
-    for (const known of ["/repo/clice", "/repo/clice/src/", "/wt/clice-x"]) {
-      fireEvent.change(pathInput, { target: { value: known } });
-      expect(queryByLabelText("Project")).toBeNull();
-    }
-    fireEvent.change(pathInput, { target: { value: "/repo/clice2" } });
-    expect((getByLabelText("Project") as HTMLInputElement).placeholder).toBe("clice2");
-    fireEvent.change(getByLabelText("Project"), { target: { value: " Clice Two " } });
+    fireEvent.change(getByLabelText("Path"), { target: { value: "/shared" } });
+    fireEvent.change(getByLabelText("Project name"), { target: { value: " C " } });
     fireEvent.click(getByText("Create"));
-    expect(onCreate).toHaveBeenCalledWith("clice2", "/repo/clice2", "local", "Clice Two");
+    expect(onCreate).toHaveBeenCalledWith("C", "/shared", "local", undefined);
+    fireEvent.change(getByLabelText("Project"), { target: { value: "p2" } });
+    fireEvent.change(getByLabelText("Session name"), { target: { value: "Worker" } });
+    fireEvent.click(getByText("Create"));
+    expect(onCreate).toHaveBeenLastCalledWith("Worker", "/shared", "local", "p2");
   });
 
   it("closes the suggestion list when the path input loses focus (mobile has no Esc)", () => {
@@ -513,6 +621,13 @@ describe("system messages", () => {
     expect(container.textContent).toBe("Alice joined the team");
   });
 
+  it("updates a saved harness initial in an agent notice", () => {
+    const { container } = render(
+      <MessageItem msg={system("C **[Lead] Neon-01** joined the team")} agents={[]} />,
+    );
+    expect(container.textContent).toBe("N [Lead] Neon-01 joined the team");
+  });
+
   it("leave an emoji avatar, and other text, as written", () => {
     const { container } = render(
       <MessageItem msg={system("🤖 **Bot** context cleared")} agents={[]} />,
@@ -523,6 +638,98 @@ describe("system messages", () => {
 });
 
 describe("the model in a reply's header", () => {
+  it.each([
+    ["[Worker-2] Astra-02", "Worker-2", "Astra-02"],
+    ["[Lead] Reviewer", "Lead", "Reviewer"],
+    ["[Worker-1] #3 Cursor + QA", "Worker-1", "#3 Cursor + QA"],
+    ["[Worker] #3 Helper", "Worker", "#3 Helper"],
+    ["[QA] Reviewer", undefined, "[QA] Reviewer"],
+  ])(
+    "separates the role from %s while preserving its number and custom name",
+    (name, role, author) => {
+      const agent = {
+        id: "a",
+        name,
+        model: "cursor/gpt-6.3-astra",
+        color: "#fff",
+        avatar: "C",
+        isDefault: true,
+      };
+      const msg: Message = {
+        id: "reply",
+        kind: "agent",
+        agentId: "a",
+        content: "Hello",
+        timestamp: 1,
+        status: "done",
+      };
+      const { container } = render(<MessageItem msg={msg} agents={[agent]} />);
+      expect(container.querySelector(".message-role")?.textContent).toBe(role);
+      expect(container.querySelector(".message-author")?.textContent).toBe(author);
+      expect(container.querySelector(".message-model")?.textContent).toBe("gpt 6.3 astra");
+      expect(container.querySelector(".message-model + .message-main")?.textContent).toBe("main");
+    },
+  );
+
+  it("separates the current Codex identity from the historical model and effort", () => {
+    const agent: AgentInfo = {
+      id: "a",
+      name: "[Lead] Astra-01",
+      model: "gpt-6.3-astra",
+      effort: "high",
+      isDefault: true,
+      avatar: "C",
+      color: "#fff",
+    };
+    const msg: Message = {
+      id: "r",
+      kind: "agent",
+      agentId: "a",
+      content: "OK",
+      timestamp: 1,
+      status: "done",
+      model: "gpt-6.2-sol",
+      effort: "low",
+    };
+    const { container, rerender } = render(<MessageItem msg={msg} agents={[agent]} />);
+    expect(container.querySelector(".message-author")?.textContent).toBe("Astra-01");
+    expect(container.querySelector(".message-author + .harness-codex")?.textContent).toBe("Codex");
+    expect(
+      [...container.querySelectorAll(".message-badges > span")].map((el) => el.textContent),
+    ).toEqual(["gpt 6.2 sol", "low", "main"]);
+    expect(container.querySelector(".message-status")).toBeNull();
+    rerender(
+      <MessageItem msg={{ ...msg, effort: undefined }} agents={[{ ...agent, isDefault: false }]} />,
+    );
+    expect(container.querySelector(".message-effort")).toBeNull();
+    expect(container.querySelector(".message-main")).toBeNull();
+  });
+
+  it("uses the catalog harness for a model with a nonstandard ID", () => {
+    const option = { id: "auto", label: "Auto Select", backend: "cursor" as const };
+    const agent: AgentInfo = {
+      id: "a",
+      name: "[Worker-0] Auto-04",
+      model: option.id,
+      color: "#fff",
+      avatar: "C",
+      isDefault: false,
+    };
+    const msg: Message = {
+      id: "r",
+      kind: "agent",
+      agentId: "a",
+      content: "OK",
+      timestamp: 1,
+      status: "done",
+    };
+    const { container } = render(
+      <MessageItem msg={msg} agents={[agent]} models={new Map([[option.id, option]])} />,
+    );
+    expect(container.querySelector(".message-author")?.textContent).toBe("Auto-04");
+    expect(container.querySelector(".harness-cursor")?.textContent).toBe("Cursor");
+  });
+
   it("is the one the turn ran on, not the agent's model now", () => {
     const agents: AgentInfo[] = [
       {

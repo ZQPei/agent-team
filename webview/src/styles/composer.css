@@ -583,10 +583,14 @@
   margin-left: auto;
 }
 .mention-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 13px;
   font-weight: 600;
 }
 .mention-model {
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 0 5px;
   font-size: 10.5px;
   line-height: 16px;

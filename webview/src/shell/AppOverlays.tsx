@@ -40,7 +40,7 @@ export function useOverlays({ projects, lastError, clearError }: Server) {
     return () => clearTimeout(t);
   }, [lastError, clearError]);
   const [showCreate, setShowCreate] = useState(false);
-  const [createInPath, setCreateInPath] = useState<string | undefined>(undefined);
+  const [createIn, setCreateIn] = useState<{ cwd: string; projectId?: string }>();
   // The workspace the Add Agent dialog is open for.
   const [addAgentFor, setAddAgentFor] = useState<string | null>(null);
   const agentsChipRef = useRef<HTMLButtonElement>(null);
@@ -80,11 +80,11 @@ export function useOverlays({ projects, lastError, clearError }: Server) {
     if (projectsRef.current.some((p) => p.id === id)) setDeletingProjectId(id);
   }, []);
   const onCreateWorkspace = useCallback(() => {
-    setCreateInPath(undefined);
+    setCreateIn(undefined);
     setShowCreate(true);
   }, []);
-  const onCreateWorkspaceIn = useCallback((cwd: string) => {
-    setCreateInPath(cwd);
+  const onCreateWorkspaceIn = useCallback((cwd: string, projectId?: string) => {
+    setCreateIn({ cwd, projectId });
     setShowCreate(true);
   }, []);
   const onPurgeArchived = useCallback(
@@ -108,7 +108,7 @@ export function useOverlays({ projects, lastError, clearError }: Server) {
     askDeleteProject,
     showCreate,
     setShowCreate,
-    createInPath,
+    createIn,
     onCreateWorkspace,
     onCreateWorkspaceIn,
     onPurgeArchived,
@@ -162,7 +162,7 @@ export function AppOverlays({
     closeBoard,
     showCreate,
     setShowCreate,
-    createInPath,
+    createIn,
     closePurge,
     purgeScope,
     addAgentFor,
@@ -184,25 +184,18 @@ export function AppOverlays({
     connected,
     models,
     issues,
-    presets,
-    accounts,
     addAgent,
     interrupt,
     clearContext,
     removeAgent,
+    setDefaultAgent,
     sendMessage,
     cancelSubagent,
     cancelWakeup,
     abort,
     archiveProject,
   } = server;
-  const projectFolders = useMemo(
-    () => [
-      ...projects.map((p) => p.root),
-      ...workspaces.filter((w) => w.projectLink).map((w) => w.cwd),
-    ],
-    [projects, workspaces],
-  );
+  const addWorkspace = workspaces.find((w) => w.id === addAgentFor);
   const boardProject = projects.find((p) => p.id === boardProjectId);
   const onRenameProject = useCallback(
     (name: string) => {
@@ -239,6 +232,7 @@ export function AppOverlays({
       onStop: (id) => void interrupt(id),
       onAddAgent: (id) => setAddAgentFor(id),
       onClearContext: (id, agentId) => clearContext(id, agentId),
+      onSetDefaultAgent: setDefaultAgent,
       onRemoveAgent: (id, agentId) => removeAgent(id, agentId),
       // Through the chat, so the switch shows where it happened.
       onSetModel: (id, agentId, model) => void sendMessage(id, `/model ${model}`, agentId),
@@ -251,6 +245,7 @@ export function AppOverlays({
       interrupt,
       clearContext,
       removeAgent,
+      setDefaultAgent,
       sendMessage,
       cancelSubagent,
       cancelWakeup,
@@ -300,8 +295,9 @@ export function AppOverlays({
           onCreate={createWorkspace}
           onListDirs={listDirs}
           dirSuggestions={dirSuggestions}
-          initialPath={createInPath}
-          projectFolders={projectFolders}
+          initialPath={createIn?.cwd}
+          initialProjectId={createIn?.projectId}
+          projects={projects}
         />
       )}
 
@@ -382,9 +378,9 @@ export function AppOverlays({
 
       {addAgentFor && (
         <AddAgentDialog
-          presets={presets}
           models={models}
-          accounts={accounts}
+          projectLink={addWorkspace?.projectLink}
+          nextAgentNumber={addWorkspace?.nextAgentNumber}
           onClose={() => setAddAgentFor(null)}
           onAdd={(name, model, avatar, color, account, effort) =>
             addAgent(addAgentFor, name, model, avatar, color, account, effort)

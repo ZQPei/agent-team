@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect, type RefObject } from "react";
+import { displayAvatar } from "./avatar";
 import { EffortSelect, effortOf } from "./EffortSelect";
 import { ModelPicker, defaultModelId } from "./ModelPicker";
-import type { AgentPreset, ModelOption, HostInfo } from "../state/useServer";
-import { isImageAvatar } from "./avatar";
+import type { ModelOption, HostInfo, ProjectLink } from "../state/useServer";
+import { agentIdentity, defaultAgentName, rolePrefix, withoutRole } from "../../../shared/agent";
 
 // Only dismiss on clicks that started on the backdrop itself (never after a
 // drag out of an input or a click that first closes a nested popover).
@@ -86,15 +87,15 @@ function useDialogKeys(focus: RefObject<HTMLElement | null>, onClose: () => void
 }
 
 export function AddAgentDialog({
-  presets,
   models,
-  accounts,
+  projectLink,
+  nextAgentNumber = 1,
   onClose,
   onAdd,
 }: {
-  presets: AgentPreset[];
   models: ModelOption[];
-  accounts: string[];
+  projectLink?: ProjectLink;
+  nextAgentNumber?: number;
   onClose: () => void;
   onAdd: (
     name: string,
@@ -105,8 +106,11 @@ export function AddAgentDialog({
     effort?: string,
   ) => void;
 }) {
-  const [selectedPreset, setSelectedPreset] = useState(0);
-  const [model, setModel] = useState(() => defaultModelId(models));
+  const [selection, setModel] = useState("");
+  const model = models.some((m) => m.id === selection && m.backend !== "claude")
+    ? selection
+    : defaultModelId(models);
+  const selected = models.find((m) => m.id === model);
   const [modelOpen, setModelOpen] = useState(false);
   // "" for the model's default; kept across models that have the level.
   const [effort, setEffort] = useState("");
@@ -115,12 +119,12 @@ export function AddAgentDialog({
     if (!effortOf(models, next).levels.includes(effort)) setEffort("");
   };
   const [customName, setCustomName] = useState("");
-  const [account, setAccount] = useState("");
-
-  const preset = presets[selectedPreset];
-  // Accounts are Claude logins; another backend's agent runs on its own.
-  const onAccount = models.find((m) => m.id === model)?.backend === "claude";
-  const finalName = customName || preset?.name || "Agent";
+  const level = selected?.effortLevels?.includes(effort) ? effort : "";
+  const automatic = selected ? defaultAgentName(model, nextAgentNumber) : "";
+  const prefix = rolePrefix(
+    projectLink,
+    customName.trim() && nextAgentNumber > 1 ? nextAgentNumber : undefined,
+  );
   const nameRef = useRef<HTMLInputElement>(null);
   useDialogKeys(nameRef, () => (modelOpen ? setModelOpen(false) : onClose()));
   const overlay = useOverlayDismiss(onClose, modelOpen);
@@ -130,49 +134,22 @@ export function AddAgentDialog({
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-title">Add Agent</div>
 
-        <div className="preset-grid">
-          {presets.map((p, i) => (
-            <div
-              key={p.name}
-              className={`preset-item ${i === selectedPreset ? "selected" : ""}`}
-              onClick={() => {
-                setSelectedPreset(i);
-                setCustomName("");
-              }}
-            >
-              <div
-                className="agent-avatar"
-                style={{
-                  width: 36,
-                  height: 36,
-                  background: isImageAvatar(p.avatar) ? "transparent" : p.color,
-                  fontSize: 18,
-                }}
-              >
-                {isImageAvatar(p.avatar) ? (
-                  <img
-                    src={p.avatar}
-                    alt={p.name}
-                    style={{ width: 36, height: 36, borderRadius: "50%", objectFit: "cover" }}
-                  />
-                ) : (
-                  p.avatar
-                )}
-              </div>
-              <span>{p.name}</span>
-            </div>
-          ))}
-        </div>
-
-        <label className="dialog-field">
-          <span>Name (or use preset)</span>
+        <div className="dialog-field">
+          <label htmlFor="new-agent-name">Name (optional)</label>
           <input
             ref={nameRef}
+            id="new-agent-name"
             value={customName}
             onChange={(e) => setCustomName(e.target.value)}
-            placeholder={preset?.name}
+            placeholder={automatic}
+            aria-describedby={prefix && selected ? "agent-name-preview" : undefined}
           />
-        </label>
+          {prefix && selected && (
+            <span id="agent-name-preview" className="agent-name-preview">
+              {prefix} {withoutRole(customName.trim() || automatic)}
+            </span>
+          )}
+        </div>
 
         <div className="dialog-field">
           <span>Model</span>
@@ -190,7 +167,7 @@ export function AddAgentDialog({
             <span>Effort</span>
             <EffortSelect
               {...effortOf(models, model)}
-              value={effort}
+              value={level}
               onChange={setEffort}
               label="Reasoning effort"
               fresh
@@ -198,19 +175,6 @@ export function AddAgentDialog({
           </label>
         )}
 
-        {accounts.length > 0 && onAccount && (
-          <label className="dialog-field">
-            <span>Account</span>
-            <select value={account} onChange={(e) => setAccount(e.target.value)}>
-              <option value="">local (default)</option>
-              {accounts.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
         <div className="dialog-actions">
           <button type="button" className="btn-secondary" onClick={onClose}>
             Cancel
@@ -218,14 +182,17 @@ export function AddAgentDialog({
           <button
             type="button"
             className="btn-primary"
+            disabled={!selected}
             onClick={() => {
+              if (!selected) return;
+              const { name, avatar, color } = agentIdentity(selected.backend, customName);
               onAdd(
-                finalName,
+                name,
                 model,
-                preset?.avatar ?? "🤖",
-                preset?.color ?? "#888",
-                (onAccount && account) || undefined,
-                effort || undefined,
+                displayAvatar(name || automatic, avatar),
+                color,
+                undefined,
+                level || undefined,
               );
               onClose();
             }}
@@ -249,20 +216,21 @@ export function CreateWorkspaceDialog({
   onListDirs,
   dirSuggestions,
   initialPath,
-  projectFolders = [],
+  projects = [],
+  initialProjectId,
 }: {
   hosts: HostInfo[];
   onClose: () => void;
-  onCreate: (name: string, path: string, hostId?: string, projectName?: string) => void;
+  onCreate: (name: string, path: string, hostId?: string, projectId?: string) => void;
   onListDirs: (prefix: string) => void;
   dirSuggestions: { prefix: string; dirs: string[] };
   initialPath?: string;
-  // Where the projects work (their repositories and worktrees): a folder
-  // outside them all starts a project, which can be named here.
-  projectFolders?: string[];
+  projects?: { id: string; name: string; root: string; archivedAt?: number | null }[];
+  initialProjectId?: string;
 }) {
   const [name, setName] = useState("");
-  const [projectName, setProjectName] = useState("");
+  const [projectId, setProjectId] = useState(initialProjectId ?? "");
+  const project = projects.find((p) => p.id === projectId);
   const [dirPath, setDirPath] = useState(initialPath ?? "~/");
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [index, setSuggestIdx] = useState(0);
@@ -325,34 +293,56 @@ export function CreateWorkspaceDialog({
   );
   const overlay = useOverlayDismiss(onClose);
 
-  const canSubmit = dirPath.trim().length > 0;
-  const defaultName = dirPath.split("/").filter(Boolean).pop() ?? "";
-  const folder = dirPath.trim().replace(/\/+$/, "");
-  const newProject =
-    defaultName !== "" &&
-    defaultName !== "~" &&
-    !projectFolders.some((f) => folder === f || folder.startsWith(`${f}/`));
+  const canSubmit = dirPath.trim().length > 0 && (!projectId || !!project);
+  const defaultName = dirPath.trim().replace(/\/+$/, "").split("/").pop() ?? "";
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
     const finalName = (name.trim() || defaultName || "workspace").trim();
-    const project = newProject ? projectName.trim() : "";
-    onCreate(finalName, dirPath.trim(), hostId || undefined, project || undefined);
+    onCreate(finalName, dirPath.trim(), hostId || undefined, projectId || undefined);
     onClose();
   };
 
   return (
     <div className="dialog-overlay" {...overlay}>
       <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
-        <div className="dialog-title">New Workspace</div>
+        <div className="dialog-title">{projectId ? "New Session" : "New Project"}</div>
+        {projects.length > 0 && (
+          <label className="dialog-field">
+            <span>Project</span>
+            <select
+              value={projectId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setProjectId(id);
+                const target = projects.find((p) => p.id === id);
+                if (target) setDirPath(target.root);
+                setSuggestOpen(false);
+              }}
+            >
+              <option value="">Create a new project</option>
+              {projectId && !project && (
+                <option disabled value={projectId}>
+                  Project unavailable
+                </option>
+              )}
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.archivedAt ? " (archived)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="dialog-field">
-          <span>Name</span>
+          <span>{projectId ? "Session name" : "Project name"}</span>
           <input
             ref={nameRef}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={defaultName || "Workspace name..."}
+            placeholder={defaultName || (projectId ? "Session name..." : "Project name...")}
           />
         </label>
         <label className="dialog-field path-field">
@@ -395,17 +385,14 @@ export function CreateWorkspaceDialog({
             </div>
           )}
         </label>
-        {newProject && (
-          <label className="dialog-field">
-            <span>Project</span>
-            <input
-              value={projectName}
-              onChange={(e) => setProjectName(e.target.value)}
-              placeholder={defaultName}
-            />
-          </label>
-        )}
-        {hosts.length > 1 && (
+        <div className="dialog-body">
+          {projectId
+            ? project?.archivedAt
+              ? "Creating a session will restore this archived project."
+              : "This session uses the selected project’s lead and board."
+            : "Creates a separate lead and board. Projects can share a folder."}
+        </div>
+        {projectId && hosts.length > 1 && (
           <label className="dialog-field">
             <span>Host</span>
             <select value={hostId} onChange={(e) => setHostId(e.target.value)}>

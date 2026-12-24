@@ -1,10 +1,12 @@
 import { Component, memo, useCallback, useContext, useMemo, type ReactNode } from "react";
-import type { AgentInfo, Message } from "../state/useServer";
+import { splitAgentRole } from "../../../shared/agent";
+import type { AgentInfo, Message, ModelOption } from "../state/useServer";
 import { toolNameOf } from "../state/stream";
 import { copySelectionAsMarkdown } from "./clipboard";
 import { MdBlock, StreamingMdBlock } from "./markdown";
 import { ImagePreview } from "../media/MediaView";
-import { AgentAvatar, Avatar } from "../workspace/avatar";
+import { HarnessBadge } from "../workspace/HarnessBadge";
+import { AgentAvatar, Avatar, UserAvatar } from "../workspace/avatar";
 import { formatDuration, shortModel } from "../format";
 import { backendOfModel } from "../workspace/ModelPicker";
 import { EventItem, LiveThinking } from "./renderers/EventDetails";
@@ -73,9 +75,60 @@ export class MessageBoundary extends Component<
   }
 }
 
+function EffortBadge({ effort }: { effort: string }) {
+  return (
+    <span className="message-badge message-effort" title="Reasoning effort">
+      {effort}
+    </span>
+  );
+}
+
+function AgentHeading({
+  agent,
+  msg,
+  option,
+}: {
+  agent: AgentInfo;
+  msg: Message;
+  option?: ModelOption;
+}) {
+  const { role, name } = splitAgentRole(agent.name);
+  const model = msg.model ?? agent.model;
+  const backend = option?.backend ?? backendOfModel(agent.model);
+  return (
+    <>
+      <span className="message-identity" title={agent.name}>
+        {role && (
+          <span
+            className={`message-badge message-role ${role.toLowerCase() === "lead" ? "role-lead" : "role-worker"}`}
+          >
+            {role}
+          </span>
+        )}
+        <span className="message-author" style={{ color: agent.color }}>
+          {name}
+        </span>
+        <HarnessBadge backend={backend} />
+      </span>
+      <span className="message-badges">
+        <span className={`message-badge message-model mb-${backendOfModel(model)}`} title={model}>
+          {shortModel(model)}
+        </span>
+        {msg.effort && <EffortBadge effort={msg.effort} />}
+        {agent.isDefault && (
+          <span className="message-badge message-main" title="Current Main Agent for this session">
+            main
+          </span>
+        )}
+      </span>
+    </>
+  );
+}
+
 export const MessageItem = memo(function MessageItem({
   msg,
   agents,
+  models,
   compact,
   highlight,
   pickMode,
@@ -89,6 +142,7 @@ export const MessageItem = memo(function MessageItem({
 }: {
   msg: Message;
   agents: AgentInfo[];
+  models?: ReadonlyMap<string, ModelOption>;
   compact?: boolean;
   highlight?: boolean;
   pickMode?: boolean;
@@ -163,7 +217,7 @@ export const MessageItem = memo(function MessageItem({
   const body = msg.content ?? "";
   const { segments, joinsLastEvents } = isUser
     ? { segments: [], joinsLastEvents: false }
-    : buildMessageSegments(body, detailEvents, streaming);
+    : buildMessageSegments(body, detailEvents, streaming, msg.model);
 
   let liveAt = -1;
   if (thinkingLive) {
@@ -186,14 +240,13 @@ export const MessageItem = memo(function MessageItem({
       </button>
     ) : null;
 
-  const hasStatus = !isUser && Boolean(msg.effort || msg.fast || msg.context);
+  const hasStatus = !isUser && Boolean(msg.fast || msg.context);
 
+  const forwardAuthor = msg.forwardRef && agents.find((a) => a.name === msg.forwardRef!.fromAgent);
   const avatarEl = from ? (
     <div className="avatar-user avatar-from">{ORIGIN_GLYPH[from.role]}</div>
   ) : isUser ? (
-    <div className="avatar-user avatar-user-img">
-      <img src="avatars/ykiko.jpg" alt="You" />
-    </div>
+    <UserAvatar />
   ) : agent ? (
     onOpenAgent ? (
       <button
@@ -256,22 +309,9 @@ export const MessageItem = memo(function MessageItem({
                       )}
                     </>
                   ) : agent ? (
-                    <>
-                      <span className="message-author" style={{ color: agent.color }}>
-                        {agent.name}
-                      </span>
-                      {(() => {
-                        const modelId = msg.model ?? agent.model;
-                        return (
-                          <span
-                            className={`message-model mb-${backendOfModel(modelId)}`}
-                            title={modelId}
-                          >
-                            {shortModel(modelId)}
-                          </span>
-                        );
-                      })()}
-                    </>
+                    <AgentHeading agent={agent} msg={msg} option={models?.get(agent.model)} />
+                  ) : msg.effort ? (
+                    <EffortBadge effort={msg.effort} />
                   ) : null}
                   <span className="message-time">{time}</span>
                   {streaming && <span className="streaming-dot" />}
@@ -286,6 +326,7 @@ export const MessageItem = memo(function MessageItem({
             {compact && (
               <>
                 <div className="compact-header">
+                  {!isUser && msg.effort && <EffortBadge effort={msg.effort} />}
                   <span className="message-time">{time}</span>
                   {streaming && <span className="streaming-dot" />}
                   {activity && <span className="activity-label">{activity}</span>}
@@ -301,10 +342,8 @@ export const MessageItem = memo(function MessageItem({
                 <span className="forward-ref-agent">
                   <Avatar
                     avatar={msg.forwardRef.fromAvatar}
-                    color={
-                      agents.find((a) => a.name === msg.forwardRef!.fromAgent)?.color ??
-                      "transparent"
-                    }
+                    color={forwardAuthor?.color ?? "transparent"}
+                    model={forwardAuthor?.model}
                     name={msg.forwardRef.fromAgent}
                     size={16}
                   />

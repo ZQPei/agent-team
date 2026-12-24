@@ -188,6 +188,16 @@
 .agents-chip-avatars > * + * {
   margin-left: -6px;
 }
+.agents-chip-main {
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.agents-chip-main + .agents-chip-label {
+  padding-left: 6px;
+  border-left: 1px solid var(--border-strong);
+}
 .agents-chip-label {
   min-width: 0;
   overflow: hidden;
@@ -474,6 +484,9 @@
 /* ---- Avatars ------------------------------------------------------------ */
 
 .agent-avatar {
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  font-weight: 600;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -500,12 +513,12 @@
   font-weight: 600;
 }
 .avatar-user-img {
+  border-radius: 0;
   background: transparent;
 }
 .avatar-user img {
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: 50%;
-  object-fit: cover;
+  object-fit: contain;
 }

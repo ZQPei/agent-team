@@ -145,6 +145,7 @@ describe("AgentPopover", () => {
     onStop: vi.fn(),
     onAddAgent: vi.fn(),
     onClearContext: vi.fn(),
+    onSetDefaultAgent: vi.fn(),
     onRemoveAgent: vi.fn(),
     onSetModel: vi.fn(),
     onSetEffort: vi.fn(),
@@ -345,6 +346,7 @@ describe("switching an agent's model and effort", () => {
           onStop: vi.fn(),
           onAddAgent: vi.fn(),
           onClearContext: vi.fn(),
+          onSetDefaultAgent: vi.fn(),
           onRemoveAgent: vi.fn(),
           onSetModel,
           onSetEffort,
@@ -471,6 +473,48 @@ describe("the agent popover and board auto-selection in the app", () => {
     );
     return sock;
   };
+
+  it("switches the Main Agent by session and reflects server updates in the open popover", () => {
+    const agents = [
+      agent("One", { agentNumber: 1 }),
+      agent("Two", { agentNumber: 2, isDefault: false }),
+    ];
+    const messages = agents.map(({ id }) => ({
+      id,
+      kind: "agent" as const,
+      agentId: id,
+      content: "Done",
+      timestamp: NOW,
+      status: "done" as const,
+    }));
+    const sock = boot("w1", [lead, { ...w1, agents, messages, messagesLoaded: true }, w2]);
+    const mainMessages = () =>
+      Array.from(
+        document.querySelectorAll(".message-main"),
+        (badge) => badge.closest(".message")?.id,
+      );
+    expect(mainMessages()).toEqual(["msg-One"]);
+    const chip = document.querySelector(".agents-chip")!;
+    expect(chip.textContent).toContain("Main 01");
+    fireEvent.click(chip);
+    const pop = within(document.querySelector<HTMLElement>(".agent-popover")!);
+    expect(pop.getByText("Main Agent").closest("section")?.getAttribute("aria-label")).toBe("One");
+    fireEvent.click(pop.getByRole("button", { name: "Make Two the Main Agent" }));
+    expect(sock.frames()).toContainEqual({
+      type: "set_default_agent",
+      workspaceId: "w1",
+      agentId: "Two",
+    });
+    act(() =>
+      sock.receive({
+        type: "workspace_updated",
+        workspace: { ...w1, agents: agents.map((a) => ({ ...a, isDefault: a.id === "Two" })) },
+      }),
+    );
+    expect(chip.textContent).toContain("Main 02");
+    expect(mainMessages()).toEqual(["msg-Two"]);
+    expect(pop.getByText("Main Agent").closest("section")?.getAttribute("aria-label")).toBe("Two");
+  });
 
   it("opens and closes from the header chip, and keeps Escape in a dialog to the dialog", () => {
     boot("w1");
@@ -633,6 +677,7 @@ describe("the agent popover and board auto-selection in the app", () => {
           onStop: vi.fn(),
           onAddAgent: vi.fn(),
           onClearContext: vi.fn(),
+          onSetDefaultAgent: vi.fn(),
           onRemoveAgent: vi.fn(),
           onSetModel: vi.fn(),
           onSetEffort: vi.fn(),
@@ -688,14 +733,9 @@ describe("the agent popover and board auto-selection in the app", () => {
     ]);
 
     fireEvent.click(within(pop as HTMLElement).getByText("+ Agent"));
-    const accountSelect = document.querySelector<HTMLSelectElement>(".dialog select")!;
-    fireEvent.change(accountSelect, { target: { value: "work" } });
+    expect(document.querySelector(".dialog select")).toBeNull();
     fireEvent.click(document.querySelector(".model-picker-trigger")!);
-    fireEvent.click(
-      document.querySelector(
-        '.model-picker-group[data-backend="cursor"] .model-picker-group-head',
-      )!,
-    );
+    expect(document.querySelector('.model-picker-group[data-backend="claude"]')).toBeNull();
     fireEvent.click(
       document.querySelector('.model-picker-option[data-model="cursor/composer-2.5"]')!,
     );

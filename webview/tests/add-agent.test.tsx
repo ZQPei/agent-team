@@ -1,7 +1,6 @@
-// A new agent: its model (ordered by backend, Claude and Cursor folded by
-// default), and the reasoning effort the model takes.
 import { describe, it, expect, vi } from "vitest";
 import { render, fireEvent } from "@testing-library/react";
+import { recipientFor } from "../src/chat/multiSelect";
 import { AddAgentDialog } from "../src/workspace/dialogs";
 import type { ModelOption } from "../src/state/useServer";
 
@@ -47,15 +46,7 @@ const models: ModelOption[] = [
 const dialog = (list = models) => {
   const onAdd = vi.fn();
   const onClose = vi.fn();
-  const utils = render(
-    <AddAgentDialog
-      presets={[{ name: "Kisara", avatar: "k.jpg", color: "#D8A0D8" }]}
-      models={list}
-      accounts={[]}
-      onClose={onClose}
-      onAdd={onAdd}
-    />,
-  );
+  const utils = render(<AddAgentDialog models={list} onClose={onClose} onAdd={onAdd} />);
   const trigger = () => utils.getByRole("button", { name: "Model" });
   const openMenu = () => {
     if (trigger().getAttribute("aria-expanded") !== "true") fireEvent.click(trigger());
@@ -83,57 +74,162 @@ const dialog = (list = models) => {
 };
 
 describe("adding an agent", () => {
-  it("defaults to agy first, orders agy → codex → claude → cursor, and folds claude and cursor", () => {
-    const d = dialog();
-    expect(d.trigger().textContent).toContain("Gemini 4 Carbon");
-    d.openMenu();
-    const groups = [...d.container.querySelectorAll(".model-picker-group")].map((g) => ({
-      backend: g.getAttribute("data-backend"),
-      label: g.querySelector(".model-picker-group-label")!.textContent,
-      expanded: g.querySelector(".model-picker-group-head")!.getAttribute("aria-expanded"),
-      options: [...g.querySelectorAll(".model-picker-option")].map((o) =>
-        o.getAttribute("data-model"),
-      ),
+  it("routes full role names and existing custom mentions to the same agent", () => {
+    const agents = ["[Lead] Review", "[Lead] Review bot"].map((name, i) => ({
+      id: "a" + i,
+      name,
+      model: "m",
+      isDefault: i === 0,
+      color: "#fff",
+      avatar: "R",
     }));
-    expect(groups).toEqual([
-      {
-        backend: "agy",
-        label: "Antigravity",
-        expanded: "true",
-        options: ["agy/gemini-4-carbon", "agy/gemini-4-neon"],
-      },
-      {
-        backend: "codex",
-        label: "Codex",
-        expanded: "true",
-        options: ["gpt-6.3-astra"],
-      },
-      {
-        backend: "claude",
-        label: "Claude",
-        expanded: "false",
-        options: [],
-      },
-      {
-        backend: "cursor",
-        label: "Cursor",
-        expanded: "false",
-        options: [],
-      },
-    ]);
+    for (const address of ["@[Lead] Review bot", "@Review bot", "@a1"]) {
+      expect(recipientFor(agents, address + " check this").agent?.id).toBe("a1");
+    }
+  });
 
-    d.toggleGroup("claude");
+  it("previews the workspace role for automatic and custom names", () => {
+    const d = render(
+      <AddAgentDialog
+        models={models}
+        projectLink={{ projectId: "p", role: "worker", workerIndex: 0 }}
+        onAdd={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(d.getByText("[Worker-0] Argon-01")).toBeTruthy();
+    fireEvent.change(d.getByLabelText("Name (optional)"), { target: { value: "Reviewer" } });
+    expect(d.getByText("[Worker-0] Reviewer")).toBeTruthy();
+  });
+  it("previews stable numbers and targets twins by tag or full label", () => {
+    const d = render(
+      <AddAgentDialog
+        models={models}
+        projectLink={{ projectId: "p", role: "worker", workerIndex: 0 }}
+        nextAgentNumber={3}
+        onAdd={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(d.getByText("[Worker-0] Argon-03")).toBeTruthy();
+    const agents = [1, 3].map((n) => ({
+      id: "a" + n,
+      name: `[Worker-0] #${n} Twin`,
+      model: "m",
+      avatar: "T",
+      color: "#fff",
+      isDefault: n === 1,
+    }));
+    expect(recipientFor(agents, "@#3 go").agent?.id).toBe("a3");
+    expect(recipientFor(agents, "@[Worker-0] #1 Twin go").agent?.id).toBe("a1");
+    expect(recipientFor(agents, "@Twin go").agent).toBeUndefined();
+  });
+
+  it("pins four Gemini models ahead of Auto without changing the selected default", () => {
+    const ids = [
+      "auto",
+      "composer-2.5",
+      "gemini-helium",
+      "gemini-4-hydrogen",
+      "gemini-4-neon",
+      "gemini-4-argon",
+      "gemini-4-carbon",
+    ];
+    const list = ids.map((id) => ({
+      id: "cursor/" + id,
+      label: id,
+      backend: "cursor" as const,
+      effortLevels: [],
+    }));
+    const d = dialog(list);
+    expect(d.trigger().textContent).toContain("auto");
+    d.openMenu();
+    const visible = () =>
+      [...d.container.querySelectorAll<HTMLElement>(".model-picker-option")].map(
+        (el) => el.dataset.model,
+      );
+    expect(visible()).toEqual([
+      "cursor/gemini-4-neon",
+      "cursor/gemini-4-carbon",
+      "cursor/gemini-helium",
+      "cursor/gemini-4-hydrogen",
+      "cursor/auto",
+      "cursor/composer-2.5",
+      "cursor/gemini-4-argon",
+    ]);
+    fireEvent.change(d.getByLabelText("Search models"), { target: { value: "gemini" } });
+    expect(visible()).toEqual([
+      "cursor/gemini-4-neon",
+      "cursor/gemini-4-carbon",
+      "cursor/gemini-helium",
+      "cursor/gemini-4-hydrogen",
+      "cursor/gemini-4-argon",
+    ]);
+    expect(list[0].id).toBe("cursor/auto");
+  });
+  it("puts Cursor and Codex first, with no Claude or character presets", () => {
+    const d = dialog();
+    expect(d.trigger().textContent).toContain("Gemini 4 Argon");
+    expect(d.container.querySelector(".preset-grid, img")).toBeNull();
+    expect(d.queryByText("Kisara")).toBeNull();
+    d.openMenu();
     expect(
-      d.container.querySelector('.model-picker-option[data-model="claude-opus-5-5"]'),
-    ).not.toBeNull();
+      [...d.container.querySelectorAll(".model-picker-group")].map((g) =>
+        g.getAttribute("data-backend"),
+      ),
+    ).toEqual(["cursor", "codex", "agy"]);
+    expect(d.queryByText("Claude")).toBeNull();
+    expect(d.container.querySelectorAll(".model-picker-option")).toHaveLength(5);
     d.toggleGroup("agy");
-    expect(
-      d.container.querySelector('.model-picker-option[data-model="agy/gemini-4-carbon"]'),
-    ).toBeNull();
+    expect(d.container.querySelector('[data-model="agy/gemini-4-carbon"]')).toBeNull();
+  });
+  it("previews the effective default, keeps custom names across changes and trims whitespace", () => {
+    const d = dialog();
+    const field = d.getByLabelText("Name (optional)") as HTMLInputElement;
+    expect(field.placeholder).toBe("Argon-01");
+    fireEvent.change(field, { target: { value: "  小助手  " } });
+    d.pickModel("gpt-6.3-astra");
+    fireEvent.change(d.effort()!, { target: { value: "persistent" } });
+    expect(field.placeholder).toBe("Astra-01");
+    fireEvent.click(d.getByText("Add"));
+    expect(d.onAdd).toHaveBeenCalledWith(
+      "小助手",
+      "gpt-6.3-astra",
+      "小",
+      expect.any(String),
+      undefined,
+      "persistent",
+    );
+  });
+  it("searches the full list and leaves automatic name allocation to the session", () => {
+    const d = dialog();
+    fireEvent.change(d.getByLabelText("Name (optional)"), { target: { value: "   " } });
+    d.openMenu();
+    const search = d.getByLabelText("Search models");
+    fireEvent.change(search, { target: { value: "COMPOSER" } });
+    expect(d.container.querySelectorAll(".model-picker-option")).toHaveLength(1);
+    fireEvent.keyDown(search, { key: "Enter" });
+    fireEvent.click(d.getByText("Add"));
+    expect(d.onAdd.mock.calls[0][0]).toBe("");
+  });
+  it("jumps straight to the Codex group and clears filters on close", () => {
+    const d = dialog();
+    d.openMenu();
+    fireEvent.click(d.getByRole("button", { name: "Codex" }));
+    expect(d.container.querySelectorAll(".model-picker-option")).toHaveLength(1);
+    d.pickModel("gpt-6.3-astra");
+    d.openMenu();
+    expect(d.container.querySelectorAll(".model-picker-option")).toHaveLength(5);
+  });
+  it("cannot add a hidden model when no choices remain", () => {
+    const d = dialog([models[0]]);
+    fireEvent.click(d.getByText("Add"));
+    expect(d.onAdd).not.toHaveBeenCalled();
   });
 
   it("offers the effort levels of the model chosen, its default first", () => {
     const d = dialog();
+    d.pickModel("agy/gemini-4-carbon");
     expect(d.levels()).toEqual(["default (high)", "low", "medium", "high"]);
     d.pickModel("gpt-6.3-astra");
     expect(d.levels()).toEqual([
@@ -146,8 +242,6 @@ describe("adding an agent", () => {
       "ultra",
       "persistent",
     ]);
-    d.pickModel("claude-opus-5-5");
-    expect(d.levels()).toEqual(["default", "low", "medium", "high", "xhigh", "max"]);
     d.pickModel("cursor/gemini-4-argon");
     expect(d.levels()).toEqual(["default (medium)", "low", "medium", "high"]);
     d.pickModel("cursor/composer-2.5");
@@ -170,7 +264,6 @@ describe("adding an agent", () => {
       "ultra",
       "persistent",
     ]);
-    d.pickModel("claude-opus-5-5");
     fireEvent.change(d.effort()!, { target: { value: "max" } });
     // Gemini has no max: back to its default.
     d.pickModel("cursor/gemini-4-argon");
@@ -178,10 +271,10 @@ describe("adding an agent", () => {
     fireEvent.change(d.effort()!, { target: { value: "low" } });
     fireEvent.click(d.getByText("Add"));
     expect(d.onAdd).toHaveBeenCalledWith(
-      "Kisara",
+      "",
       "cursor/gemini-4-argon",
-      "k.jpg",
-      "#D8A0D8",
+      "A",
+      expect.any(String),
       undefined,
       "low",
     );
@@ -201,8 +294,7 @@ describe("adding an agent", () => {
   it("closes only the model menu when clicking another field or the backdrop while open", () => {
     const d = dialog();
     d.openMenu();
-    const preset = d.container.querySelector(".preset-item")!;
-    fireEvent.mouseDown(preset);
+    fireEvent.mouseDown(d.getByLabelText("Name (optional)"));
     expect(d.container.querySelector(".model-picker-menu")).toBeNull();
     // Even if a click bubbles to the overlay after a mousedown inside the dialog,
     // the dialog stays open.
@@ -290,7 +382,8 @@ describe("adding an agent", () => {
   it("leaves the effort to the model when none is chosen", () => {
     const d = dialog();
     fireEvent.click(d.getByText("Add"));
-    expect(d.onAdd.mock.calls[0][1]).toBe("agy/gemini-4-carbon");
+    expect(d.onAdd.mock.calls[0][0]).toBe("");
+    expect(d.onAdd.mock.calls[0][1]).toBe("cursor/gemini-4-argon");
     expect(d.onAdd.mock.calls[0][5]).toBeUndefined();
   });
 });

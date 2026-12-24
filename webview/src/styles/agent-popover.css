@@ -21,6 +21,8 @@
 }
 .ap-tabs {
   display: flex;
+  max-height: min(160px, 24dvh);
+  overflow-y: auto;
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
@@ -31,8 +33,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: 140px;
-  height: 24px;
+  max-width: 100%;
+  min-height: 24px;
   padding: 0 8px;
   font: inherit;
   font-size: var(--fs-meta);
@@ -89,18 +91,27 @@
 }
 .ap-agent-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   min-width: 0;
   min-height: 20px;
 }
+.ap-identity {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 0 100%;
+  min-width: 0;
+}
 .ap-agent-name {
-  flex-shrink: 0;
-  max-width: 45%;
+  min-width: 0;
+  max-width: 100%;
   line-height: 20px;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 .ap-model-static {
@@ -172,6 +183,7 @@
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .ap-meta {
+  max-width: calc(100% - 76px);
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -217,6 +229,21 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   white-space: nowrap;
+}
+.ap-main,
+.ap-make-main:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.ap-main .icon {
+  width: 12px;
+  height: 12px;
+}
+.ap-make-main {
+  color: var(--text-secondary);
+  cursor: pointer;
+  min-height: 24px;
 }
 .ap-status-chip.ctx-warn {
   color: var(--warning);

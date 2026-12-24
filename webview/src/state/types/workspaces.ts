@@ -19,6 +19,9 @@ export interface PrInfo {
 }
 
 export interface AgentInfo {
+  agentNumber?: number;
+  autoNamed?: boolean;
+  previousName?: string;
   id: string;
   name: string;
   model: string;
@@ -62,6 +65,7 @@ export interface Workspace {
   git?: GitInfo | null;
   pr?: PrInfo | null;
   agents: AgentInfo[];
+  nextAgentNumber?: number;
   messages: Message[];
   createdAt: number;
   lastMessageAt?: number;

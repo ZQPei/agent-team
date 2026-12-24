@@ -1,3 +1,4 @@
+import { numberName, withoutRole } from "../../../shared/agent";
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { type Workspace } from "../state/useServer";
 import { agentState, isAgentActive, pillLabel } from "../workspace/agents";
@@ -56,6 +57,10 @@ export function WorkspaceHeader({
   const { connected, setReporting, archiveWorkspace, archiveAfterDays, unarchiveWorkspace } =
     server;
   const { agentsChipRef, agentPopover, toggleAgentsPopover } = overlays;
+  const main = activeWs.agents.find((a) => a.isDefault);
+  // Compact headers only show the first dot, so it should belong to Main.
+  const chipAgents = main ? [main, ...activeWs.agents.filter((a) => a !== main)] : activeWs.agents;
+  const mainNumber = activeWs.agents.length > 1 ? main?.agentNumber : undefined;
   const activeWorkCount = workCount([activeWs]);
   const isAnyRunning = activeWs.agents.some(isAgentActive);
   const localHeaderRef = useRef<HTMLDivElement | null>(null);
@@ -123,17 +128,26 @@ export function WorkspaceHeader({
           className="agents-chip"
           aria-expanded={!!agentPopover}
           aria-pressed={!!agentPopover}
-          title="Session agents & background tasks"
+          title={
+            main
+              ? `Main Agent · ${main.name} — Session agents & background tasks`
+              : "Session agents & background tasks"
+          }
           onClick={toggleAgentsPopover}
         >
           <span className="agents-chip-avatars">
-            {activeWs.agents.slice(0, 3).map((a) => (
+            {chipAgents.slice(0, 3).map((a) => (
               <AgentAvatar key={a.id} agent={a} size={20} />
             ))}
           </span>
           <span className={`agent-status-dot agent-status-${chipDot(activeWs, connected)}`} />
+          {mainNumber && (
+            <span className="agents-chip-main">
+              Main {main?.autoNamed ? withoutRole(main.name) : numberName(mainNumber)}
+            </span>
+          )}
           <span className="agents-chip-label">{chipLabel(activeWs, connected)}</span>
-          {(builds?.isPreview || narrowChat) && activeWs.agents.length > 0 && (
+          {(builds?.isPreview || narrowChat) && activeWs.agents.length > 0 && !mainNumber && (
             <span className="agents-chip-compact-count" aria-hidden="true">
               {activeWs.agents.length}
             </span>
@@ -218,6 +232,7 @@ export function WorkspaceHeader({
     </div>
   );
 }
+
 // "name — folder", unless the name already starts with the folder's
 // ("clice · lead" of the project clice).
 function headerTitle(ws: Workspace): string {

@@ -210,6 +210,33 @@ it("replaces just the mention at the caret and targets the completed name until 
   expect(input().value).toBe("");
   expect(document.querySelector(".btn-primary-slot")?.getAttribute("title")).toBe("Send to Alice");
 });
+it("selects the numbered recipient among identical agents by tag or name", () => {
+  for (const [index, id] of ["Alice", "Bob"].entries()) {
+    socket.receive({
+      type: "agent_updated",
+      workspaceId: "alpha",
+      agent: {
+        id,
+        autoNamed: true,
+        name: `[Worker-0] Neon-0${index + 1}`,
+        agentNumber: index + 1,
+        model: "cursor/gemini-4-neon",
+      },
+    });
+  }
+  edit("@Cur");
+  expect(document.querySelectorAll(".mention-item")).toHaveLength(2);
+  edit("@02");
+  expect(document.querySelectorAll(".mention-item")).toHaveLength(1);
+  edit("@#2");
+  expect(document.querySelectorAll(".mention-item")).toHaveLength(1);
+  key("Tab");
+  expect(input().value).toBe("@Neon-02 ");
+  edit("@#2 hello");
+  expect(document.querySelector(".btn-primary-slot")?.getAttribute("title")).toBe(
+    "Send to [Worker-0] Neon-02",
+  );
+});
 it("clamps the highlighted mention and command when choices disappear", () => {
   edit("@");
   key("ArrowDown");

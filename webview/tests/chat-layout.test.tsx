@@ -340,6 +340,7 @@ describe("the transcript's rules", () => {
     expect(rule(".message").body).toMatch(/padding:\s*7px 20px 7px 28px/);
     expect(rule(".message", phone).body).toMatch(/padding:\s*6px 14px 6px 18px/);
     expect(rule(".message-head").body).toMatch(/align-items:\s*center/);
+    expect(rule(".agent-avatar").body).toMatch(/font-family:[^;]*system-ui/);
     expect(rule(".avatar-user").body).toMatch(/overflow:\s*hidden/);
     expect(rule(".system-message", phone).body).toMatch(/padding:\s*4px 16px/);
 
@@ -394,7 +395,9 @@ describe("the transcript's rules", () => {
       />,
     ).container;
     expect(userMsg.querySelector(".message-head")).not.toBeNull();
-    expect(userMsg.querySelector(".message-head .avatar-user-img img")).not.toBeNull();
+    expect(userMsg.querySelector(".message-head .avatar-user-img img")?.getAttribute("src")).toBe(
+      "avatars/user.webp",
+    );
   });
 
   it("keeps the 52px frosted pen dock single-row, strips metadata borders, and integrates header preview chrome with zero layout offset", () => {

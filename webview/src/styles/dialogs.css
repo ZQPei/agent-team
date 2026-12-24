@@ -42,9 +42,13 @@
   gap: 5px;
   margin-bottom: 12px;
 }
+.dialog-field > label,
 .dialog-field > span {
   font-size: 12px;
   color: var(--text-secondary);
+}
+.agent-name-preview {
+  overflow-wrap: anywhere;
 }
 .dialog-field input,
 .dialog-field select,
@@ -92,38 +96,6 @@
   gap: 8px;
   margin-top: 18px;
 }
-.preset-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.preset-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 4px;
-  border-radius: var(--radius);
-  cursor: pointer;
-  border: 1px solid transparent;
-  font-size: 11px;
-  color: var(--text-secondary);
-  transition:
-    background-color 0.12s,
-    border-color 0.12s,
-    color 0.12s;
-}
-.preset-item:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-.preset-item.selected {
-  border-color: color-mix(in srgb, var(--accent) 75%, transparent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--text-strong);
-}
-
 .mb-agy {
   --mb-fg: var(--accent);
   --mb-bg: var(--accent-soft);
@@ -287,5 +259,54 @@
 .model-picker-check {
   margin-left: auto;
   flex-shrink: 0;
+  color: var(--accent);
+}
+
+.model-filter {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elevated);
+  padding: 4px;
+  z-index: 1;
+}
+.model-filter input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  font: inherit;
+}
+.model-empty {
+  padding: 12px;
+  color: var(--text-secondary);
+}
+.model-picker-option {
+  scroll-margin-top: 84px;
+}
+
+.model-filters {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.model-filters button {
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-secondary);
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.model-filters button:hover {
+  background: var(--bg-hover);
+}
+.model-filters button[aria-pressed="true"] {
+  background: var(--accent-soft);
   color: var(--accent);
 }

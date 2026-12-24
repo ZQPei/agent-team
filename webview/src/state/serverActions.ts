@@ -52,8 +52,10 @@ export function useServerActions(
       return "replay-demo";
     }, [handleServerMessage]),
     createWorkspace: useCallback(
-      (name: string, path: string, hostId?: string, projectName?: string) =>
-        send({ type: "create_workspace", name, path, hostId, projectName }),
+      (name: string, path: string, hostId?: string, projectId?: string) =>
+        projectId
+          ? send({ type: "create_workspace", name, path, hostId, projectId })
+          : send({ type: "create_project", name, path }),
       [send],
     ),
     renameProject: useCallback(
@@ -103,6 +105,15 @@ export function useServerActions(
     ),
     setDefaultAccount: useCallback(
       (account: string | null) => send({ type: "set_default_account", account }),
+      [send],
+    ),
+    renameWorkspace: useCallback(
+      (workspaceId: string, name: string) => send({ type: "rename_workspace", workspaceId, name }),
+      [send],
+    ),
+    setDefaultAgent: useCallback(
+      (workspaceId: string, agentId: string) =>
+        send({ type: "set_default_agent", workspaceId, agentId }),
       [send],
     ),
     removeAgent: useCallback(

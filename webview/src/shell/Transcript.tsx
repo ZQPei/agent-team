@@ -51,7 +51,7 @@ export function Transcript({
   // Message props must keep their identity across stream frames, or every
   // memoized MessageItem re-renders on each one. Handlers read the active
   // workspace at call time; settled messages get an agents list that only
-  // changes when an agent's name, look or model does, not with its
+  // changes when an agent's name, look, model or Main status does, not with its
   // activity, which ticks every second while a tool runs.
   const onLoadSubagentEvents = useCallback(
     (messageId: string, taskId: string) => {
@@ -81,8 +81,9 @@ export function Transcript({
     },
     [loadMessageDetails],
   );
+  const models = useMemo(() => new Map(server.models.map((m) => [m.id, m])), [server.models]);
   const agentsLook = (activeWs?.agents ?? [])
-    .map((a) => [a.id, a.name, a.avatar, a.color, a.model].join("\u0000"))
+    .map((a) => [a.id, a.name, a.avatar, a.color, a.model, a.isDefault].join("\u0000"))
     .join("\n");
   const settledAgents = useMemo<AgentInfo[]>(
     () => activeWs?.agents ?? [],
@@ -132,6 +133,7 @@ export function Transcript({
                   const item = (
                     <MessageItem
                       msg={msg}
+                      models={models}
                       agents={msg.status === "streaming" ? activeWs.agents : settledAgents}
                       compact={compact}
                       highlight={msg.id === highlightMsgId}

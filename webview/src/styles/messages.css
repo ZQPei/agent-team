@@ -94,7 +94,25 @@
 .user-author {
   color: var(--accent);
 }
-.message-model {
+.message-agent .message-header {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.message-identity,
+.message-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+.message-identity .message-author {
+  overflow-wrap: anywhere;
+}
+.message-badges {
+  flex-wrap: wrap;
+}
+.message-badge {
   padding: 0 6px;
   font-size: 11px;
   line-height: 17px;
@@ -103,6 +121,40 @@
   background: var(--mb-bg, transparent);
   white-space: nowrap;
   flex-shrink: 0;
+}
+.message-model {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.message-role.role-lead {
+  --mb-fg: #efbf78;
+  --mb-bg: rgba(239, 191, 120, 0.14);
+}
+.message-role.role-worker {
+  --mb-fg: #8bc4f8;
+  --mb-bg: rgba(102, 170, 240, 0.16);
+}
+.harness-cursor {
+  --mb-fg: #c1bfff;
+  --mb-bg: rgba(157, 152, 247, 0.16);
+}
+.harness-codex {
+  --mb-fg: #80d6ee;
+  --mb-bg: rgba(93, 195, 222, 0.15);
+}
+.harness-agy,
+.harness-claude {
+  --mb-fg: #e3cdaa;
+  --mb-bg: rgba(213, 186, 130, 0.15);
+}
+.message-effort {
+  --mb-fg: #f2a686;
+  --mb-bg: rgba(237, 137, 95, 0.15);
+}
+.message-main {
+  --mb-fg: #69dbc3;
+  --mb-bg: rgba(70, 207, 174, 0.14);
 }
 .message-time {
   font-size: 10.5px;
@@ -136,7 +188,7 @@
   min-height: 14px;
 }
 
-/* Effort + context occupancy under the message header. */
+/* Fast mode and context occupancy under the message header. */
 .message-status {
   display: flex;
   align-items: center;

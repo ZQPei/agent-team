@@ -197,8 +197,14 @@ function updateWorkspace(w: Workspace, msg: Record<string, unknown>): Workspace 
         loadingOlder: false,
       };
     }
-    case "agent_added":
-      return { ...w, agents: [...w.agents, msg.agent as AgentInfo] };
+    case "agent_added": {
+      const agent = msg.agent as AgentInfo;
+      return {
+        ...w,
+        agents: [...w.agents, agent],
+        ...(agent.agentNumber && { nextAgentNumber: agent.agentNumber + 1 }),
+      };
+    }
     case "agent_updated": {
       const agent = msg.agent as AgentInfo;
       return updateAgent(agent.id, agent);

@@ -1,3 +1,4 @@
+import { HarnessBadge } from "./HarnessBadge";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { AgentInfo, ContextUsage, ModelOption, Workspace } from "../state/useServer";
 import { AgentAvatar } from "./avatar";
@@ -13,6 +14,7 @@ export interface AgentPopoverActions extends TaskActions {
   onStop: (workspaceId: string) => void;
   onAddAgent: (workspaceId: string) => void;
   onClearContext: (workspaceId: string, agentId: string) => void;
+  onSetDefaultAgent: (workspaceId: string, agentId: string) => void;
   onRemoveAgent: (workspaceId: string, agentId: string) => void;
   onSetModel: (workspaceId: string, agentId: string, model: string) => void;
   onSetEffort: (workspaceId: string, agentId: string, effort: string) => void;
@@ -177,6 +179,7 @@ export function AgentPopover({
                 type="button"
                 role="tab"
                 aria-selected={activeFocus === a.id}
+                title={a.name}
                 className={`ap-tab${activeFocus === a.id ? " active" : ""}`}
                 onClick={() => setFocusId(a.id)}
               >
@@ -184,6 +187,7 @@ export function AgentPopover({
                 <span className="clip" style={{ color: a.color }}>
                   {a.name}
                 </span>
+                <HarnessBadge backend={backendOfModel(a.model, models)} />
               </button>
             ))}
           </div>
@@ -204,6 +208,7 @@ export function AgentPopover({
                     archived={archived}
                     models={models}
                     onClear={() => actions.onClearContext(w.id, a.id)}
+                    onMakeMain={() => actions.onSetDefaultAgent(w.id, a.id)}
                     onRemove={() => actions.onRemoveAgent(w.id, a.id)}
                     onModel={(model) => actions.onSetModel(w.id, a.id, model)}
                     onEffort={(effort) => actions.onSetEffort(w.id, a.id, effort)}
@@ -286,6 +291,7 @@ function AgentRow({
   archived,
   models,
   onClear,
+  onMakeMain,
   onRemove,
   onModel,
   onEffort,
@@ -295,6 +301,7 @@ function AgentRow({
   archived: boolean;
   models: ModelOption[];
   onClear: () => void;
+  onMakeMain: () => void;
   onRemove: () => void;
   onModel: (model: string) => void;
   onEffort: (effort: string) => void;
@@ -307,7 +314,12 @@ function AgentRow({
   const staticEffort = !canSwitchEffort ? a.effort : null;
   const hasState = archived || state !== "idle" || !connected;
   const hasStatus = Boolean(
-    canSwitchEffort || staticEffort || a.fast || a.account || contextPct(a.context) != null,
+    a.isDefault ||
+    (!archived && connected) ||
+    staticEffort ||
+    a.fast ||
+    a.account ||
+    contextPct(a.context) != null,
   );
   const hasExtra = hasState || !!a.goal || hasStatus;
   return (
@@ -315,9 +327,12 @@ function AgentRow({
       <AgentAvatar agent={a} size={32} />
       <div className="ap-agent-main">
         <div className="ap-agent-top">
-          <span className="ap-agent-name" style={{ color: a.color }}>
-            {a.name}
-          </span>
+          <div className="ap-identity">
+            <span className="ap-agent-name" title={a.name} style={{ color: a.color }}>
+              {a.name}
+            </span>
+            <HarnessBadge backend={backend} />
+          </div>
           <span className="ap-meta">
             {canSwitchModel ? (
               <select
@@ -366,6 +381,24 @@ function AgentRow({
         {a.goal && <div className="ap-goal">🎯 {a.goal}</div>}
         {hasStatus && (
           <div className="ap-agent-status">
+            {a.isDefault ? (
+              <span
+                className="ap-status-chip ap-main"
+                title="Receives messages without an @mention"
+              >
+                <Icon name="check" /> Main Agent
+              </span>
+            ) : !archived && connected ? (
+              <button
+                type="button"
+                className="ap-status-chip ap-make-main"
+                aria-label={`Make ${a.name} the Main Agent`}
+                title="Send future messages without an @mention to this agent"
+                onClick={onMakeMain}
+              >
+                Make Main
+              </button>
+            ) : null}
             {canSwitchEffort ? (
               <label
                 className="ap-status-chip ap-effort-chip"
