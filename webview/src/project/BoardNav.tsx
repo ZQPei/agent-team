@@ -1,7 +1,21 @@
+import {
+  cursorPermissions,
+  isCursorPermission,
+  type CursorPermission,
+} from "../../../shared/cursor-permission";
 import type { Objective, ObjectiveStatus } from "../state/useServer";
 import { areaCounts, type BoardFilter } from "./board";
 import { STATUSES, STATUS_LABEL } from "./boardShared";
 import { FilterChip } from "./parts";
+
+const cursorModes = {
+  restricted: ["Restricted", "Use the existing Cursor CLI permissions without adding commands."],
+  development: [
+    "Development",
+    "Allow project tools, common read commands, Git inspection and npm checks, tests and builds. Scripts run project code.",
+  ],
+  trusted: ["Full trust", "Allow arbitrary commands unless explicitly denied by Cursor."],
+};
 
 export function BoardNav({
   objectives,
@@ -10,6 +24,11 @@ export function BoardNav({
   inView,
   archivedCount,
   projectArchived,
+  autoLead,
+  cursorPermission,
+  onCursorPermission,
+  onAutoLead,
+  onNewObjective,
   onSelectArea,
   onToggleStatus,
   onToggleArchiveFilter,
@@ -22,6 +41,11 @@ export function BoardNav({
   inView: number;
   archivedCount: number;
   projectArchived: boolean;
+  autoLead: boolean;
+  cursorPermission: CursorPermission;
+  onCursorPermission?: (mode: CursorPermission) => void;
+  onAutoLead?: (enabled: boolean) => void;
+  onNewObjective?: () => void;
   onSelectArea: (area: string | null) => void;
   onToggleStatus: (status: ObjectiveStatus) => void;
   onToggleArchiveFilter: () => void;
@@ -31,6 +55,57 @@ export function BoardNav({
   return (
     <nav className="bp-nav" aria-label="Filters">
       <div className="bp-areas">
+        {!projectArchived && (onAutoLead || autoLead) && (
+          <button
+            type="button"
+            className="bp-auto-lead"
+            role="switch"
+            aria-checked={autoLead}
+            disabled={!onAutoLead}
+            title={
+              autoLead
+                ? "Stop new assignments. Existing workers continue."
+                : "Let the lead plan, assign and verify active objectives"
+            }
+            onClick={() => onAutoLead?.(!autoLead)}
+          >
+            Auto Lead <span aria-hidden="true" />
+          </button>
+        )}
+        {!projectArchived && (
+          <label
+            className="bp-cursor-mode"
+            title={cursorModes[cursorPermission][1] + " Applies on the next turn."}
+          >
+            <span>
+              Cursor<span className="bp-permission-label"> permissions</span>
+            </span>
+            <select
+              aria-label="Cursor permissions"
+              value={cursorPermission}
+              disabled={!onCursorPermission}
+              onChange={(e) => {
+                const mode = e.currentTarget.value;
+                if (isCursorPermission(mode)) onCursorPermission?.(mode);
+              }}
+            >
+              {cursorPermissions.map((mode) => (
+                <option key={mode} value={mode}>
+                  {cursorModes[mode][0]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {onNewObjective && (
+          <button
+            className="bp-new-objective"
+            title="Open a template in the lead’s chat. Add your goal before sending."
+            onClick={onNewObjective}
+          >
+            + New Objective
+          </button>
+        )}
         <button
           className={`bp-area${filter.area === null ? " active" : ""}`}
           onClick={() => onSelectArea(null)}

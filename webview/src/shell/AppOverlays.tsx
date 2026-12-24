@@ -1,3 +1,4 @@
+import type { CursorPermission } from "../../../shared/cursor-permission";
 import { lazy, useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { type IssueModules, type Project, type Workspace } from "../state/useServer";
 import { isAgentActive } from "../workspace/agents";
@@ -194,7 +195,27 @@ export function AppOverlays({
     cancelWakeup,
     abort,
     archiveProject,
+    setAutoLead,
+    setCursorPermission,
   } = server;
+  const [confirmTrust, setConfirmTrust] = useState<string | null>(null);
+  const [confirmAuto, setConfirmAuto] = useState<string | null>(null);
+  const changeCursorPermission = useCallback(
+    (mode: CursorPermission) => {
+      if (!boardProjectId) return;
+      if (mode === "trusted") setConfirmTrust(boardProjectId);
+      else setCursorPermission(boardProjectId, mode);
+    },
+    [boardProjectId, setCursorPermission],
+  );
+  const toggleAuto = useCallback(
+    (enabled: boolean) => {
+      if (!boardProjectId) return;
+      if (enabled) setConfirmAuto(boardProjectId);
+      else setAutoLead(boardProjectId, false);
+    },
+    [boardProjectId, setAutoLead],
+  );
   const addWorkspace = workspaces.find((w) => w.id === addAgentFor);
   const boardProject = projects.find((p) => p.id === boardProjectId);
   const onRenameProject = useCallback(
@@ -264,13 +285,23 @@ export function AppOverlays({
   const projectsRef = useRef(projects);
   projectsRef.current = projects;
   const askLead = useCallback(
-    (objectiveId: string) => {
-      const leadId = projectsRef.current.find((p) => p.id === boardProjectId)?.leadWorkspaceId;
+    (objectiveId: string | null) => {
+      const project = projectsRef.current.find((p) => p.id === boardProjectId);
+      const leadId = project?.leadWorkspaceId;
       if (!leadId) return;
       const draft = getText(leadId);
-      const text = draft.trim()
-        ? `${draft.trimEnd()}\nAbout ${objectiveId}: `
-        : `About ${objectiveId}: `;
+      const prompt =
+        objectiveId === null
+          ? project?.autoLead
+            ? "请在本项目看板新建 active Objective，拟定标题和唯一 ID，拆分任务并自动分派、跟进和验收，完成后汇报。\n目标："
+            : "请在当前项目的看板上新建一个 Objective，自动拟定标题和唯一 ID，设为 active、普通优先级，拆分并记录任务。先不执行，也不启动 Worker。\n目标："
+          : `About ${objectiveId}: `;
+      const text =
+        objectiveId === null && draft.endsWith(prompt)
+          ? draft
+          : draft.trim()
+            ? `${draft.trimEnd()}\n${prompt}`
+            : prompt;
       setBoardProjectId(null);
 
       insertText(leadId, text);
@@ -345,12 +376,33 @@ export function AppOverlays({
                 : null
             }
             onRename={onRenameProject}
+            onAutoLead={connected ? toggleAuto : undefined}
+            onCursorPermission={connected ? changeCursorPermission : undefined}
             onArchive={onArchiveBoardProject}
             onDelete={onDeleteBoardProject}
           />
         </LazyView>
       )}
 
+      {boardProject && confirmTrust === boardProject.id && (
+        <ConfirmDialog
+          title={`Fully trust Cursor in ${boardProject.name}?`}
+          body="From the next turn, all Cursor agents in this project, including automatic workers, can run arbitrary commands as your user unless explicitly denied. This can affect files outside the project and other projects sharing its folder."
+          confirmLabel="Enable full trust"
+          onConfirm={() => setCursorPermission(boardProject.id, "trusted")}
+          onClose={() => setConfirmTrust(null)}
+        />
+      )}
+
+      {boardProject && confirmAuto === boardProject.id && (
+        <ConfirmDialog
+          title={`Enable Auto Lead for ${boardProject.name}?`}
+          body="The lead will plan, start workers and verify results for all current and future active objectives. Workers can edit files and use model quota. Turning this off stops new assignments. Already assigned work continues."
+          confirmLabel="Enable Auto Lead"
+          onConfirm={() => setAutoLead(boardProject.id, true)}
+          onClose={() => setConfirmAuto(null)}
+        />
+      )}
       {deletingProjectId &&
         (() => {
           const project = projects.find((p) => p.id === deletingProjectId);

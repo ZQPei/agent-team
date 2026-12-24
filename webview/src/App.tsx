@@ -1,3 +1,4 @@
+import { CursorApprovals } from "./shell/CursorApprovals";
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServer } from "./state/useServer";
 import type { RailItem } from "./panels/Rail";
@@ -756,6 +757,12 @@ export function App() {
           )}
         </StatusPopover>
 
+        <CursorApprovals
+          workspaces={workspaces}
+          projects={projects}
+          connected={connected}
+          answer={server.answerCursorApproval}
+        />
         <AppOverlays
           overlays={overlays}
           server={server}

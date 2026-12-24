@@ -1,3 +1,4 @@
+import type { CursorPermission } from "../../../shared/cursor-permission";
 import { useCallback } from "react";
 import type { useConnection } from "./connection";
 
@@ -9,6 +10,11 @@ export function useServerActions(
   latest: React.RefObject<{ query?: string; prefix?: string }>,
 ) {
   return {
+    answerCursorApproval: useCallback(
+      (workspaceId: string, agentId: string, requestId: string, allow: boolean) =>
+        send({ type: "answer_cursor_approval", workspaceId, agentId, requestId, allow }),
+      [send],
+    ),
     clearError: useCallback(() => setLastError(null), [setLastError]),
     loadMessages: useCallback(
       (wsId: string, before?: number, pageSize?: number) => {
@@ -187,6 +193,15 @@ export function useServerActions(
     // One project's archived sessions, or (null) those in no project.
     purgeArchived: useCallback(
       (projectId: string | null) => send({ type: "purge_archived", projectId }),
+      [send],
+    ),
+    setCursorPermission: useCallback(
+      (projectId: string, mode: CursorPermission) =>
+        send({ type: "set_cursor_permission", projectId, mode }),
+      [send],
+    ),
+    setAutoLead: useCallback(
+      (projectId: string, enabled: boolean) => send({ type: "set_auto_lead", projectId, enabled }),
       [send],
     ),
     archiveProject: useCallback(

@@ -653,6 +653,75 @@
 .bp-detail-head .bp-id {
   flex: 1;
 }
+.bp-cursor-mode {
+  display: grid;
+  gap: 4px;
+  padding: 4px 6px 9px;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+.bp-cursor-mode select {
+  font: inherit;
+  font-size: var(--fs-text);
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+  cursor: pointer;
+}
+.bp-cursor-mode select:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.bp-auto-lead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 8px;
+  margin-bottom: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 0;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.bp-auto-lead:hover {
+  background: var(--bg-hover);
+}
+.bp-auto-lead span {
+  width: 30px;
+  height: 16px;
+  border-radius: 12px;
+  background: var(--text-muted);
+}
+.bp-auto-lead span::after {
+  content: "";
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: 2px;
+  background: white;
+  border-radius: 50%;
+}
+.bp-auto-lead[aria-checked="true"] {
+  color: var(--text-primary);
+}
+.bp-auto-lead[aria-checked="true"] span {
+  background: var(--accent);
+}
+.bp-auto-lead[aria-checked="true"] span::after {
+  transform: translateX(14px);
+}
+.bp-new-objective {
+  margin-bottom: 6px;
+  min-height: 28px;
+  white-space: nowrap;
+}
+.bp-new-objective,
 .bp-ask {
   flex-shrink: 0;
   padding: 3px 10px;
@@ -664,6 +733,7 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
+.bp-new-objective:hover,
 .bp-ask:hover {
   background: rgba(198, 120, 221, 0.18);
 }
@@ -1214,6 +1284,23 @@
     gap: 4px;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+  .bp-permission-label {
+    display: none;
+  }
+  .bp-cursor-mode {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    padding: 0 4px;
+  }
+  .bp-cursor-mode select {
+    font-size: var(--fs-meta);
+    height: 28px;
+  }
+  .bp-auto-lead,
+  .bp-new-objective {
+    margin-bottom: 0;
   }
   .bp-area {
     flex-shrink: 0;

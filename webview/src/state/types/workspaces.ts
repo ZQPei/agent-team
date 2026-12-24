@@ -1,3 +1,4 @@
+import type { CursorApproval } from "../../../../shared/cursor-permission";
 import type { Message, ContextUsage } from "./messages";
 import type { ProjectLink } from "./projects";
 export type RunState = "idle" | "working" | "waiting" | "sleeping";
@@ -41,6 +42,7 @@ export interface AgentInfo {
   goal?: string | null;
   // Background work the agent is waiting on (background Bash, subagents,
   // Monitor); the CLI reports back on its own when it finishes.
+  cursorApprovals?: CursorApproval[];
   backgroundTasks?: BackgroundTask[];
   account?: string;
   // Context occupancy at the end of its last turn, when known.

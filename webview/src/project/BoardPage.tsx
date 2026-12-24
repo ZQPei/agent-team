@@ -1,3 +1,4 @@
+import { defaultCursorPermission, type CursorPermission } from "../../../shared/cursor-permission";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type {
@@ -52,6 +53,8 @@ export const BoardPage = memo(function BoardPage({
   onClose,
   onOpenSession,
   onAskLead,
+  onAutoLead,
+  onCursorPermission,
   onRename,
   onArchive,
   onDelete,
@@ -62,7 +65,10 @@ export const BoardPage = memo(function BoardPage({
   initialObjectiveId?: string | null;
   onClose: () => void;
   onOpenSession: (workspaceId: string) => void;
-  onAskLead: ((objectiveId: string) => void) | null;
+  // A null ID drafts a request for a new objective in the lead's composer.
+  onAskLead: ((objectiveId: string | null) => void) | null;
+  onCursorPermission?: (mode: CursorPermission) => void;
+  onAutoLead?: (enabled: boolean) => void;
   onRename: (name: string) => void;
   // File the project away (true) or bring it back (false).
   onArchive?: (archived: boolean) => void;
@@ -459,6 +465,11 @@ export const BoardPage = memo(function BoardPage({
               inView={inView}
               archivedCount={archivedCount}
               projectArchived={Boolean(project.archivedAt)}
+              cursorPermission={project.cursorPermission ?? defaultCursorPermission}
+              onCursorPermission={onCursorPermission}
+              autoLead={!!project.autoLead}
+              onAutoLead={onAskLead || project.autoLead ? onAutoLead : undefined}
+              onNewObjective={onAskLead && !project.archivedAt ? () => onAskLead(null) : undefined}
               onSelectArea={(area) => setFilter((f) => ({ ...f, area }))}
               onToggleStatus={toggleStatus}
               onToggleArchiveFilter={() => {
@@ -479,8 +490,10 @@ export const BoardPage = memo(function BoardPage({
               {objectives.length === 0 ? (
                 broken.length === 0 && (
                   <div className="bp-empty">
-                    No objectives yet. Tell the lead what you want done, put off or dropped; it
-                    keeps the board.
+                    No objectives yet.{" "}
+                    {onAskLead && !project.archivedAt
+                      ? "Choose New Objective, add a one-sentence goal and send it to the lead."
+                      : "The project lead keeps the board."}
                   </div>
                 )
               ) : shown.length === 0 ? (

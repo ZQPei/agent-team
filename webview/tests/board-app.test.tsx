@@ -122,7 +122,85 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("uses per-project Cursor permissions and confirms full trust before sending", async () => {
+  const { sock, recv } = boot([lead, worker], [project()], "w1");
+  await openBoard();
+  const select = () =>
+    document.querySelector<HTMLSelectElement>('select[aria-label="Cursor permissions"]')!;
+  const changes = () => sock.frames().filter((f) => f.type === "set_cursor_permission");
+  const choose = (value: string) => fireEvent.change(select(), { target: { value } });
+  expect(select().value).toBe("development");
+  choose("restricted");
+  expect(changes()).toEqual([
+    { type: "set_cursor_permission", projectId: "p1", mode: "restricted" },
+  ]);
+  recv({ type: "project_updated", project: project({ cursorPermission: "restricted" }) });
+  expect(select().value).toBe("restricted");
+  choose("trusted");
+  expect(changes()).toHaveLength(1);
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(select().value).toBe("restricted");
+  choose("trusted");
+  fireEvent.click(document.querySelector(".dialog-confirm .btn-primary")!);
+  expect(changes().at(-1)).toEqual({
+    type: "set_cursor_permission",
+    projectId: "p1",
+    mode: "trusted",
+  });
+  recv({ type: "project_updated", project: project({ cursorPermission: "trusted" }) });
+  expect(select().value).toBe("trusted");
+});
+
+describe("Auto Lead", () => {
+  it("confirms enabling, follows project updates and turns off in one click", async () => {
+    const { sock, recv } = boot([lead, worker], [project()], "w1");
+    await openBoard();
+    const toggle = () => document.querySelector(".bp-auto-lead")!;
+    const changes = () => sock.frames().filter((f) => f.type === "set_auto_lead");
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle());
+    expect(changes()).toEqual([]);
+    fireEvent.click(document.querySelector(".dialog-confirm .btn-primary")!);
+    expect(changes()).toEqual([{ type: "set_auto_lead", projectId: "p1", enabled: true }]);
+    recv({ type: "project_updated", project: project({ autoLead: true }) });
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle());
+    expect(changes().at(-1)).toEqual({ type: "set_auto_lead", projectId: "p1", enabled: false });
+  });
+  it("drafts an actionable goal in automatic mode", async () => {
+    boot([lead, worker], [project({ autoLead: true })], "lead");
+    await openBoard();
+    fireEvent.click(document.querySelector(".bp-new-objective")!);
+    frame();
+    expect(textarea().value).toContain("自动分派");
+    expect(textarea().value).not.toContain("不启动");
+  });
+});
+
 describe("Ask the lead", () => {
+  it("drafts a new objective from an empty worker board without sending it", async () => {
+    const { sock } = boot([lead, worker], [project({ objectives: [] })], "w1");
+    await openBoard();
+    fireEvent.click(document.querySelector(".bp-new-objective")!);
+    frame();
+    expect(document.querySelector(".panel-title")!.textContent).toMatch(/^clice · lead/);
+    expect(document.activeElement).toBe(textarea());
+    expect(textarea().value).toMatch(/新建一个 Objective.*不启动 Worker。\n目标：$/);
+    expect(textarea().selectionStart).toBe(textarea().value.length);
+    expect(sock.frames().some((f) => f.type === "send_message")).toBe(false);
+  });
+
+  it("keeps the lead's existing text and avoids duplicating an unfilled template", async () => {
+    boot([lead, worker], [project()], "lead");
+    type("前面的草稿");
+    for (let i = 0; i < 2; i++) {
+      await openBoard();
+      fireEvent.click(document.querySelector(".bp-new-objective")!);
+      frame();
+      expect(textarea().value).toMatch(/^前面的草稿\n请.*\n目标：$/);
+    }
+  });
+
   it("adds the objective to the draft in the lead's composer", async () => {
     boot([lead, worker], [project()], "lead");
     type("half-written question for the lead");
@@ -151,6 +229,7 @@ describe("Ask the lead", () => {
     await openBoard();
     fireEvent.click(document.querySelector(".bp-card")!);
     expect(document.querySelector(".bp-ask")).toBeNull();
+    expect(document.querySelector(".bp-new-objective")).toBeNull();
   });
 });
 
@@ -310,4 +389,41 @@ it("marks the uncovered session seen when its board project disappears", async (
   expect(sock.frames()).toContainEqual({ type: "mark_seen", workspaceId: "w1" });
   recv({ type: "project_updated", project: project() });
   expect(document.querySelector(".board-page")).toBeNull();
+});
+
+it("restores Cursor approvals from init, scopes each answer and removes resolved requests", () => {
+  const request = {
+    id: "once",
+    title: "uname -s",
+    detail: "Not in allowlist",
+    mode: "development" as const,
+    expiresAt: NOW + 60_000,
+  };
+  const agent = { ...lead.agents[0], cursorApprovals: [request] };
+  const { sock, recv } = boot([{ ...lead, agents: [agent] }, worker], [project()], "w1");
+  const panel = () => document.querySelector<HTMLElement>(".cursor-approval");
+  expect(panel()?.textContent).toContain("uname -s");
+  expect(panel()?.textContent).toContain("/repo/clice");
+  fireEvent.click(panel()!.querySelector(".btn-primary")!);
+  const answers = () => sock.frames().filter((x) => x.type === "answer_cursor_approval");
+  expect(answers()).toEqual([
+    {
+      type: "answer_cursor_approval",
+      workspaceId: "lead",
+      agentId: "a-lead",
+      requestId: "once",
+      allow: true,
+    },
+  ]);
+  const update = (requests: typeof agent.cursorApprovals) =>
+    recv({
+      type: "agent_updated",
+      workspaceId: "lead",
+      agent: { ...agent, cursorApprovals: requests },
+    });
+  update([{ ...request, id: "twice", title: "edit file" }]);
+  fireEvent.click(panel()!.querySelector(".btn-secondary")!);
+  expect(answers()[1]).toMatchObject({ requestId: "twice", allow: false });
+  update([]);
+  expect(panel()).toBeNull();
 });

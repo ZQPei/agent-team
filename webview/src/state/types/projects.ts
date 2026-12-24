@@ -1,3 +1,4 @@
+import type { CursorPermission } from "../../../../shared/cursor-permission";
 export type ProjectRole = "lead" | "worker";
 
 export interface ProjectLink {
@@ -103,6 +104,8 @@ export interface Project {
   name: string;
   root: string;
   leadWorkspaceId: string | null;
+  autoLead?: boolean;
+  cursorPermission?: CursorPermission;
   createdAt: number;
   // Filed away: listed apart in the sidebar.
   archivedAt?: number | null;
