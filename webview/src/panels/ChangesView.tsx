@@ -8,6 +8,8 @@ import { textOffset, useSelectedLines, type PickedLines } from "./selection";
 export type ChangeStatus = "added" | "modified" | "deleted" | "renamed" | "untracked";
 
 export interface ChangedFile {
+  repository?: string;
+  against?: string;
   path: string;
   oldPath?: string;
   status: ChangeStatus;
@@ -16,7 +18,7 @@ export interface ChangedFile {
 }
 
 // A branch's changes against its base (service/src/repo/diff.ts).
-export interface Changes {
+export interface Changes extends Partial<import("../../../shared/repositories").RepositoryScan> {
   top: string;
   branch: string | null;
   base: string | null;
@@ -120,11 +122,12 @@ function changeName(path: string): string {
 // The changed files as folders, folders first and each level by name; a
 // folder holding nothing but one folder shows as one row ("src/sched"), as
 // VS Code shows it.
-export function changeTree(files: ChangedFile[]): ChangeDir {
-  const root: ChangeDir = { name: "", path: "", dirs: [], files: [] };
+export function changeTree(files: ChangedFile[], repository = ""): ChangeDir {
+  const root: ChangeDir = { name: "", path: repository, dirs: [], files: [] };
   for (const f of files) {
     let dir = root;
-    for (const name of f.path.replace(/\/+$/, "").split("/").slice(0, -1)) {
+    const relative = repository ? f.path.slice(repository.length + 1) : f.path;
+    for (const name of relative.replace(/\/+$/, "").split("/").slice(0, -1)) {
       const path = dir.path ? `${dir.path}/${name}` : name;
       let next = dir.dirs.find((d) => d.name === name);
       if (!next) dir.dirs.push((next = { name, path, dirs: [], files: [] }));

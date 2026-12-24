@@ -1,3 +1,4 @@
+import { validRepositoryList } from "../../../shared/repositories";
 import { isCursorPermission } from "../../../shared/cursor-permission";
 import { agentIdentity } from "../../../shared/agent";
 import * as os from "os";
@@ -355,6 +356,22 @@ export class ProjectManager {
       const tools = this.toolsFor(w);
       for (const a of w.agents.values()) a.session.setPanelTools?.(tools);
     }
+  }
+
+  setWatchedRepositories(id: string, paths: unknown): void {
+    const p = this.require(id);
+    if (p.archivedAt) throw new Error("Restore this project first");
+    if (paths !== null && !validRepositoryList(paths)) throw new Error("Invalid repository list");
+    const previous = p.watchedRepositories;
+    if (paths === null) delete p.watchedRepositories;
+    else p.watchedRepositories = [...new Set(paths)].sort();
+    try {
+      this.store.save(p);
+    } catch (e) {
+      p.watchedRepositories = previous;
+      throw e;
+    }
+    this.registry.changed(id, { scheduleAutoLead: false });
   }
 
   setCursorPermission(id: string, mode: unknown): void {

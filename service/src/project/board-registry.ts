@@ -119,11 +119,11 @@ export class BoardRegistry {
     );
   }
 
-  changed(id: string): void {
+  changed(id: string, options?: { scheduleAutoLead?: boolean }): void {
     const project = this.store.get(id);
     if (!project) return;
     const objectives = this.board(id).list();
-    this.onChange?.(id);
+    if (options?.scheduleAutoLead !== false) this.onChange?.(id);
     try {
       this.host.broadcast({ type: "project_updated", project: { ...project, objectives } });
     } catch (e) {

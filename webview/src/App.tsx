@@ -415,6 +415,19 @@ export function App() {
           <FilesPane
             wsId={activeWs.id}
             wsName={activeWs.name}
+            repositoryFilter={
+              activeProject && activeProject.root === wb.activeRoot?.path
+                ? {
+                    projectName: activeProject.name,
+                    projectId: activeProject.id,
+                    paths: activeProject.watchedRepositories,
+                    save:
+                      activeProject.archivedAt || !connected
+                        ? undefined
+                        : (paths) => server.setWatchedRepositories(activeProject.id, paths),
+                  }
+                : undefined
+            }
             dirtyHint={activeWs.git?.dirty ?? 0}
             branchHint={activeWs.git?.branch ?? null}
             expanded={wb.filesExpanded}

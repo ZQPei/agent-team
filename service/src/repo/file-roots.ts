@@ -8,6 +8,7 @@ export interface WorkspaceRootSource {
   cwd: string;
   branch?: string | null;
   isPrimary?: boolean;
+  watchedRepositories?: string[];
 }
 
 export interface FileRootDescriptor {

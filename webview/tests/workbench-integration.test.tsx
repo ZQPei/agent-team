@@ -237,6 +237,95 @@ describe("Phase 1 workbench integration", () => {
     return { ...utils, sock };
   }
 
+  it("groups changes by checkout, opens the correct diff and saves project filters", async () => {
+    const fallback = globalThis.fetch;
+    const requests: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        requests.push(url);
+        if (url.startsWith("api/files/roots?")) {
+          return Promise.resolve(
+            Response.json({
+              roots: [
+                {
+                  id: "r-main",
+                  path: project.root,
+                  label: "main",
+                  branch: null,
+                  isGit: false,
+                  workspaceIds: ["lead"],
+                },
+              ],
+              activeRootId: "r-main",
+            }),
+          );
+        }
+        if (url.startsWith("api/diff?") && url.includes("multi=1")) {
+          const repositories = ["a", "nested/b", "clean"].map((path) => ({ path, branch: "main" }));
+          const files = repositories.slice(0, 2).map(({ path }) => ({
+            path: path + "/src/index.ts",
+            repository: path,
+            status: "modified",
+            added: 2,
+            removed: 1,
+          }));
+          return Promise.resolve(
+            Response.json({
+              top: project.root,
+              mode: "local",
+              repositories,
+              staged: [],
+              unstaged: files,
+              untracked: [],
+              truncated: false,
+            }),
+          );
+        }
+        return fallback(url);
+      }),
+    );
+    const { sock } = boot("lead");
+    fireEvent.click(document.querySelector(".files-changes-toggle")!);
+    await act(() => vi.dynamicImportSettled());
+    await waitFor(() => expect(document.querySelectorAll(".repo-row")).toHaveLength(2));
+    expect(document.querySelector(".explorer-file-row")).toBeNull();
+    const second = document.querySelectorAll(".repo-row")[1];
+    expect(second.textContent).toContain("nested/b");
+    fireEvent.click(second);
+    fireEvent.click(document.querySelector(".explorer-file-row")!);
+    await waitFor(() => expect(document.querySelector(".diff-view")).not.toBeNull());
+    const query = new URLSearchParams(
+      requests.find((url) => url.startsWith("api/diff/file?"))!.split("?")[1],
+    );
+    expect(query.get("path")).toBe("nested/b/src/index.ts");
+    expect(query.get("multi")).toBe("1");
+    expect(query.get("scope")).toBe("unstaged");
+
+    fireEvent.click(document.querySelector(".repo-filter")!);
+    fireEvent.change(document.querySelector(".repo-dialog input[type=search]")!, {
+      target: { value: "clean" },
+    });
+    expect(document.querySelectorAll(".repo-options input")).toHaveLength(1);
+    fireEvent.click(document.querySelector(".repo-options input")!);
+    fireEvent.click(document.querySelector(".repo-dialog .btn-primary")!);
+    const action = { type: "set_watched_repositories", projectId: project.id, paths: ["clean"] };
+    expect(sock.frames()).toContainEqual(action);
+    act(() =>
+      sock.receive({
+        type: "project_updated",
+        project: { ...project, watchedRepositories: ["clean"] },
+      }),
+    );
+    await waitFor(() =>
+      expect(document.querySelector(".repo-filter")?.textContent).toContain("Watching 1"),
+    );
+    fireEvent.click(document.querySelector(".repo-filter")!);
+    fireEvent.click(document.querySelector(".repo-all")!);
+    fireEvent.click(document.querySelector(".repo-dialog .btn-primary")!);
+    expect(sock.frames()).toContainEqual({ ...action, paths: null });
+  });
+
   it("supports Quick Open Shift+Enter pin, tab context menu Reveal in Explorer, and Alt+W close", async () => {
     boot("lead");
     // Open Quick Open with Ctrl+K, open src/nested/deep.ts pinned via Shift+Enter.

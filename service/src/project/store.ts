@@ -1,3 +1,4 @@
+import { validRepositoryList } from "../../../shared/repositories";
 import {
   defaultCursorPermission,
   isCursorPermission,
@@ -22,6 +23,7 @@ export interface Project {
   root: string;
   leadWorkspaceId: string | null;
   autoLead?: boolean;
+  watchedRepositories?: string[];
   cursorPermission?: CursorPermission;
   createdAt: number;
   // Filed away with its sessions: the sidebar keeps it apart, the lead is
@@ -44,6 +46,7 @@ export class ProjectStore {
         if (p.id !== id || typeof p.root !== "string" || typeof p.name !== "string") {
           throw new Error("Invalid project metadata");
         }
+        if (!validRepositoryList(p.watchedRepositories)) delete p.watchedRepositories;
         if (p.autoLead !== true || p.archivedAt) delete p.autoLead;
         if (p.cursorPermission === undefined) p.cursorPermission = defaultCursorPermission;
         else if (!isCursorPermission(p.cursorPermission)) p.cursorPermission = "restricted";

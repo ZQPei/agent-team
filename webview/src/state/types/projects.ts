@@ -105,6 +105,7 @@ export interface Project {
   root: string;
   leadWorkspaceId: string | null;
   autoLead?: boolean;
+  watchedRepositories?: string[];
   cursorPermission?: CursorPermission;
   createdAt: number;
   // Filed away: listed apart in the sidebar.

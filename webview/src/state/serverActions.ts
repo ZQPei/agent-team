@@ -211,6 +211,11 @@ export function useServerActions(
       (projectId: string | null) => send({ type: "purge_archived", projectId }),
       [send],
     ),
+    setWatchedRepositories: useCallback(
+      (projectId: string, paths: string[] | null) =>
+        send({ type: "set_watched_repositories", projectId, paths }),
+      [send],
+    ),
     setCursorPermission: useCallback(
       (projectId: string, mode: CursorPermission) =>
         send({ type: "set_cursor_permission", projectId, mode }),

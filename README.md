@@ -109,8 +109,15 @@ them.
     to unfold; from any other session, that session alone: its agents'
     models and context, background tasks and wake-ups, and the buttons to
     stop them.
-  - _Files_ — the workspace's tree and its uncommitted changes as diffs; a
-    file a reply names opens here.
+  - _Files_ — browse the workspace tree and open files mentioned in replies.
+    Click **±** to see changes. If the workspace is outside Git, the view
+    groups changes by repository. It searches subdirectories for checkouts
+    and worktrees, skips hidden folders, symlinks, common dependency and
+    build directories, and stops at each checkout. **All repositories**
+    includes newly discovered repositories. To narrow the view for just
+    this project, click **All repositories**, select repositories, then
+    click **Apply**. Only repositories with changes in the current scope
+    appear in the tree.
   - _Objectives_ — the project's board.
 - **Run state per agent** — idle, working, waiting on background work, or
   sleeping until a scheduled wake-up. The context figure is the size of the

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import type { ChangedFile, Changes, ChangeStatus } from "../panels/ChangesView";
 import type { ChangesScope, DiffComparison, FileRootDescriptor } from "./model";
 
-export interface LocalChangesPayload {
+export interface LocalChangesPayload extends Partial<
+  import("../../../shared/repositories").RepositoryScan
+> {
   top: string;
   branch: string | null;
   mode: "local";
@@ -31,6 +33,8 @@ export interface ResolvedChangeRow {
 }
 
 export interface ExplorerChangesState {
+  repositories?: import("../../../shared/repositories").RepositoryInfo[];
+  incomplete?: boolean;
   loading: boolean;
   error: string | null;
   localSupported: boolean;
@@ -85,7 +89,7 @@ export function resolveChangeForScope(
       comparison,
       statusLetter: LETTER[f.status],
       colorStatus: f.status,
-      against: branchAgainst,
+      against: f.against ?? branchAgainst,
       tooltip,
       availableComparisons: available,
     };
@@ -199,6 +203,8 @@ export function useExplorerChanges(params: {
   scope: ChangesScope;
   refreshTick: number;
   dirtyHint: number;
+  watch?: string[];
+  visibleChanges?: boolean;
 }): ExplorerChangesState {
   const { wsId, root, rootsApiSupported, enabled, scope, refreshTick, dirtyHint } = params;
   const rootId = root?.id ?? null;
@@ -219,18 +225,36 @@ export function useExplorerChanges(params: {
     loading: boolean;
   }>({ key: "", value: null, error: null, loading: false });
 
-  const checkoutKey = rootId ? `${wsId}:${rootId}:${rootPath ?? ""}` : "";
+  const multi = rootsApiSupported && root?.isGit === false;
+  const checkoutKey = rootId ? JSON.stringify([wsId, rootId, rootPath, multi, params.watch]) : "";
+  const [scanTick, rescan] = useState(0);
+  const changesVisible = multi && params.visibleChanges;
+  // A workspace outside Git has no dirty hint. Refresh while the Changes
+  // view is visible and when returning to the window.
+  useEffect(() => {
+    if (!multi || !enabled || !changesVisible) return;
+    const refresh = () => {
+      if (!document.hidden) rescan((n) => n + 1);
+    };
+    const timer = setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [multi, enabled, changesVisible]);
 
   // Fetch local changes when Explorer is expanded (decoupled from folder expansion).
   useEffect(() => {
     if (!enabled || !rootId || !rootPath) return;
     let cancelled = false;
     const baseQuery = rootsApiSupported
-      ? `ws=${encodeURIComponent(wsId)}&root=${encodeURIComponent(rootId)}`
+      ? `ws=${encodeURIComponent(wsId)}&root=${encodeURIComponent(rootId)}${multi ? "&multi=1" : ""}`
       : `ws=${encodeURIComponent(wsId)}&dir=${encodeURIComponent(rootPath)}`;
 
     setLocalData((prev) => ({
       ...prev,
+      value: prev.key === checkoutKey ? prev.value : null,
       key: checkoutKey,
       loading: prev.key !== checkoutKey || (prev.value === null && prev.supported),
       error: null,
@@ -296,18 +320,31 @@ export function useExplorerChanges(params: {
     return () => {
       cancelled = true;
     };
-  }, [enabled, wsId, rootId, rootPath, rootsApiSupported, checkoutKey, refreshTick, dirtyHint]);
+  }, [
+    enabled,
+    wsId,
+    rootId,
+    rootPath,
+    rootsApiSupported,
+    checkoutKey,
+    refreshTick,
+    dirtyHint,
+    multi,
+    scanTick,
+    changesVisible,
+  ]);
 
   // Fetch branch diff on demand when Branch scope is chosen (or legacy fallback).
   useEffect(() => {
     if (!enabled || !rootId || !rootPath || scope !== "branch") return;
     let cancelled = false;
     const baseQuery = rootsApiSupported
-      ? `ws=${encodeURIComponent(wsId)}&root=${encodeURIComponent(rootId)}`
+      ? `ws=${encodeURIComponent(wsId)}&root=${encodeURIComponent(rootId)}${multi ? "&multi=1" : ""}`
       : `ws=${encodeURIComponent(wsId)}&dir=${encodeURIComponent(rootPath)}`;
 
     setBranchData((prev) => ({
       ...prev,
+      value: prev.key === checkoutKey ? prev.value : null,
       key: checkoutKey,
       loading: prev.key !== checkoutKey || prev.value === null,
       error: null,
@@ -347,7 +384,19 @@ export function useExplorerChanges(params: {
     return () => {
       cancelled = true;
     };
-  }, [enabled, wsId, rootId, rootPath, rootsApiSupported, scope, checkoutKey, refreshTick]);
+  }, [
+    enabled,
+    wsId,
+    rootId,
+    rootPath,
+    rootsApiSupported,
+    scope,
+    checkoutKey,
+    refreshTick,
+    multi,
+    scanTick,
+    changesVisible,
+  ]);
 
   return useMemo<ExplorerChangesState>(() => {
     const local = localData.key === checkoutKey ? localData.value : null;
@@ -388,7 +437,10 @@ export function useExplorerChanges(params: {
     const error = effectiveBranch ? branchData.error : localData.error;
     const truncated = effectiveBranch ? Boolean(branch?.truncated) : Boolean(local?.truncated);
 
+    const result = effectiveBranch ? branch : local;
     return {
+      repositories: result?.repositories ?? local?.repositories,
+      incomplete: result?.incomplete,
       loading,
       error,
       localSupported: localData.supported,

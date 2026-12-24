@@ -1,3 +1,6 @@
+import { RepositoryFilter, type RepositoryFilterProps } from "./RepositoryFilter";
+import { Icon } from "../panels/Icon";
+import { changeTotals } from "../panels/ChangesView";
 import { useActionMenu, copyAction } from "../shell/ActionMenu";
 import {
   useCallback,
@@ -51,6 +54,7 @@ type FlatRow =
       hasDirty: boolean;
       dimmed?: boolean;
       changeMode?: boolean;
+      repo?: { branch: string; count: number; added: number; removed: number };
     }
   | {
       kind: "file";
@@ -114,6 +118,7 @@ export interface ExplorerChangesSummary {
 }
 
 export interface ExplorerViewProps {
+  repositoryFilter?: RepositoryFilterProps;
   wsId: string;
   root: FileRootDescriptor | null;
   rootsApiSupported: boolean;
@@ -139,6 +144,7 @@ export interface ExplorerViewProps {
 }
 
 export function ExplorerView({
+  repositoryFilter,
   wsId,
   root,
   rootsApiSupported,
@@ -173,6 +179,8 @@ export function ExplorerView({
     root,
     rootsApiSupported,
     enabled: !!root,
+    watch: repositoryFilter?.paths,
+    visibleChanges: filter === "changes",
     scope: changesScope,
     refreshTick,
     dirtyHint,
@@ -221,7 +229,12 @@ export function ExplorerView({
   // Handle Collapse All trigger from pane overflow menu.
   const lastCollapseRef = useRef(collapseTick);
   const effectiveChangesScope: ChangesScope = !changes.localSupported ? "branch" : changesScope;
-  const changeScopeKey = `${rootId ?? ""}:${effectiveChangesScope}`;
+  const changeScopeKey = JSON.stringify([
+    wsId,
+    rootId,
+    effectiveChangesScope,
+    repositoryFilter?.paths,
+  ]);
 
   // Active root's top directory is always implicitly expanded in the single-checkout Explorer.
   const expandedSet = useMemo(() => {
@@ -346,17 +359,6 @@ export function ExplorerView({
     [expandedSet, onExpandedChange],
   );
 
-  const toggleChangeDir = useCallback(
-    (relDir: string) => {
-      setFoldedChangeDirs((prev) => {
-        const cur = new Set(prev[changeScopeKey] ?? []);
-        if (!cur.delete(relDir)) cur.add(relDir);
-        return { ...prev, [changeScopeKey]: [...cur] };
-      });
-    },
-    [changeScopeKey],
-  );
-
   // Build resolved changes list for Changes mode, and local status lookup for Normal mode.
   const resolvedChanges = useMemo(() => {
     const map = new Map<string, ResolvedChangeRow>();
@@ -380,6 +382,34 @@ export function ExplorerView({
     return map;
   }, [changes.byPath, changes.localSupported, changes.branchAgainst]);
 
+  const groups = useMemo(() => {
+    const byRepo = new Map<string, ChangedFile[]>();
+    for (const file of resolvedChanges.files) {
+      if (!file.repository) continue;
+      const files = byRepo.get(file.repository) ?? [];
+      files.push(file);
+      byRepo.set(file.repository, files);
+    }
+    return (changes.repositories ?? []).flatMap((repo) => {
+      const files = byRepo.get(repo.path);
+      return files ? [{ repo, files }] : [];
+    });
+  }, [resolvedChanges, changes.repositories]);
+  const defaults = useMemo(
+    () => (groups.length > 1 ? groups.map((g) => g.repo.path) : []),
+    [groups],
+  );
+  const toggleChangeDir = useCallback(
+    (relDir: string) => {
+      setFoldedChangeDirs((prev) => {
+        const cur = new Set(prev[changeScopeKey] ?? defaults);
+        if (!cur.delete(relDir)) cur.add(relDir);
+        return { ...prev, [changeScopeKey]: [...cur] };
+      });
+    },
+    [changeScopeKey, defaults],
+  );
+
   // Collapse All effect (must sit after resolvedChanges is available).
   useEffect(() => {
     if (collapseTick === lastCollapseRef.current) return;
@@ -387,15 +417,24 @@ export function ExplorerView({
     if (filter === "all") {
       onExpandedChange(rootId ? [dirKey(rootId, "")] : []);
     } else {
-      const tree = changeTree(resolvedChanges.files);
-      const topDirs = tree.dirs.map((d) => d.path);
+      const topDirs = groups.length
+        ? groups.map((g) => g.repo.path)
+        : changeTree(resolvedChanges.files).dirs.map((d) => d.path);
       setFoldedChangeDirs((prev) => ({ ...prev, [changeScopeKey]: topDirs }));
     }
-  }, [collapseTick, filter, rootId, onExpandedChange, resolvedChanges.files, changeScopeKey]);
+  }, [
+    collapseTick,
+    filter,
+    rootId,
+    onExpandedChange,
+    resolvedChanges.files,
+    changeScopeKey,
+    groups,
+  ]);
 
   const foldedSet = useMemo(
-    () => new Set(foldedChangeDirs[changeScopeKey] ?? []),
-    [foldedChangeDirs, changeScopeKey],
+    () => new Set(foldedChangeDirs[changeScopeKey] ?? defaults),
+    [foldedChangeDirs, changeScopeKey, defaults],
   );
 
   // Compute visible flat rows for rendering and keyboard navigation.
@@ -420,7 +459,39 @@ export function ExplorerView({
         out.push({ kind: "note", key: "chg-err", depth: 0, text: changes.error, isError: true });
         return out;
       }
+      if (changes.incomplete)
+        out.push({
+          kind: "note",
+          key: "partial",
+          depth: 0,
+          text: "Repository scan incomplete. Some folders could not be scanned.",
+        });
+      for (const r of changes.repositories ?? [])
+        if (r.error)
+          out.push({
+            kind: "note",
+            key: "err:" + r.path,
+            depth: 0,
+            isError: true,
+            text: r.path + " · " + r.error,
+          });
       if (resolvedChanges.files.length === 0) {
+        if (out.length) return out;
+        if (changes.repositories?.length === 0)
+          return [{ kind: "note", key: "no-repos", depth: 0, text: "No Git repositories found" }];
+        if (
+          changes.repositories &&
+          repositoryFilter?.paths &&
+          !changes.repositories.some((r) => repositoryFilter.paths?.includes(r.path))
+        )
+          return [
+            {
+              kind: "note",
+              key: "missing-repos",
+              depth: 0,
+              text: "No watched repositories found. Choose repositories to update your list.",
+            },
+          ];
         const emptyLabel =
           effectiveChangesScope === "branch"
             ? "No branch changes"
@@ -431,7 +502,6 @@ export function ExplorerView({
         return out;
       }
 
-      const tree = changeTree(resolvedChanges.files);
       const walkChanges = (dir: ChangeDir, depth: number, parentKey: string | null) => {
         for (const d of dir.dirs) {
           const shut = foldedSet.has(d.path);
@@ -469,7 +539,35 @@ export function ExplorerView({
           });
         }
       };
-      walkChanges(tree, 0, null);
+      if (groups.length) {
+        for (const { repo, files } of groups) {
+          // Count each path once, including both deltas for a partially staged file.
+          const deltas =
+            effectiveChangesScope === "local"
+              ? files.flatMap((f) => {
+                  const entry = changes.byPath.get(f.path);
+                  return entry?.staged && entry.unstaged ? [entry.staged, entry.unstaged] : [f];
+                })
+              : files;
+          const shut = foldedSet.has(repo.path);
+          const key = "repo:" + root.id + ":" + repo.path;
+          const branch = (repo.branch ?? "HEAD") + (repo.base ? " → " + repo.base : "");
+          out.push({
+            kind: "dir",
+            key,
+            root,
+            relPath: repo.path,
+            name: repo.path,
+            depth: 0,
+            expanded: !shut,
+            parentKey: null,
+            hasDirty: true,
+            changeMode: true,
+            repo: { branch, count: files.length, ...changeTotals(deltas) },
+          });
+          if (!shut) walkChanges(changeTree(files, repo.path), 1, key);
+        }
+      } else walkChanges(changeTree(resolvedChanges.files), 0, null);
       if (changes.truncated) {
         out.push({
           kind: "note",
@@ -566,6 +664,11 @@ export function ExplorerView({
     filter,
     changes.loading,
     changes.error,
+    groups,
+    changes.byPath,
+    changes.repositories,
+    changes.incomplete,
+    repositoryFilter?.paths,
     changes.truncated,
     resolvedChanges,
     effectiveChangesScope,
@@ -658,141 +761,175 @@ export function ExplorerView({
   );
 
   return (
-    <div
-      className="explorer-tree"
-      ref={treeRef}
-      role="tree"
-      aria-label={filter === "changes" ? "Changed files" : "Workspace files"}
-      onKeyDown={handleTreeKeyDown}
-    >
-      {menu.popup}
-      {rows.map((row) => {
-        if (row.kind === "note") {
-          return (
-            <div
-              key={row.key}
-              className={`explorer-note${row.isError ? " file-error" : ""}`}
-              style={{ "--depth": row.depth } as CSSProperties}
-            >
-              {row.text}
-            </div>
-          );
-        }
+    <>
+      {filter === "changes" && changes.repositories && repositoryFilter && (
+        <RepositoryFilter
+          key={repositoryFilter.projectId}
+          filter={repositoryFilter}
+          repositories={changes.repositories}
+          count={groups.length}
+        />
+      )}
+      <div
+        className="explorer-tree"
+        ref={treeRef}
+        role="tree"
+        aria-label={filter === "changes" ? "Changed files" : "Workspace files"}
+        onKeyDown={handleTreeKeyDown}
+      >
+        {menu.popup}
+        {rows.map((row) => {
+          if (row.kind === "note") {
+            return (
+              <div
+                key={row.key}
+                className={`explorer-note${row.isError ? " file-error" : ""}`}
+                style={{ "--depth": row.depth } as CSSProperties}
+              >
+                {row.text}
+              </div>
+            );
+          }
 
-        const isFocused = focusedKey === row.key;
-        const tabIndex = isFocused || (!focusedKey && row.key === interactiveRows[0]?.key) ? 0 : -1;
+          const isFocused = focusedKey === row.key;
+          const tabIndex =
+            isFocused || (!focusedKey && row.key === interactiveRows[0]?.key) ? 0 : -1;
 
-        const paths = () => [
-          copyAction(
-            "Copy path",
-            row.root.path ? row.root.path.replace(/\/$/, "") + "/" + row.relPath : row.relPath,
-          ),
-          copyAction("Copy relative path", row.relPath),
-          copyAction("Copy name", basenameOf(row.relPath)),
-        ];
-        if (row.kind === "dir") {
-          const toggle = () =>
-            row.changeMode
-              ? toggleChangeDir(row.relPath)
-              : toggleNormalDir(dirKey(row.root.id, row.relPath));
-          const iconLeaf = row.name.slice(row.name.lastIndexOf("/") + 1);
+          const paths = () => [
+            copyAction(
+              "Copy path",
+              row.root.path ? row.root.path.replace(/\/$/, "") + "/" + row.relPath : row.relPath,
+            ),
+            copyAction("Copy relative path", row.relPath),
+            copyAction("Copy name", basenameOf(row.relPath)),
+          ];
+          if (row.kind === "dir") {
+            const toggle = () =>
+              row.changeMode
+                ? toggleChangeDir(row.relPath)
+                : toggleNormalDir(dirKey(row.root.id, row.relPath));
+            const iconLeaf = row.name.slice(row.name.lastIndexOf("/") + 1);
+            return (
+              <button
+                key={row.key}
+                type="button"
+                role="treeitem"
+                aria-level={row.depth + 1}
+                aria-expanded={row.expanded}
+                aria-selected={isFocused}
+                tabIndex={tabIndex}
+                data-tree-key={row.key}
+                className={`explorer-row explorer-dir-row${row.repo ? " repo-row" : ""}${row.dimmed ? " explorer-dim" : ""}`}
+                style={{ "--depth": row.depth } as CSSProperties}
+                title={row.repo ? row.relPath + " · " + row.repo.branch : row.relPath}
+                onFocus={() => setFocusedKey(row.key)}
+                onClick={toggle}
+                onContextMenu={(e) =>
+                  menu.open(e, "Folder actions", [
+                    { label: row.expanded ? "Collapse folder" : "Expand folder", run: toggle },
+                    ...paths(),
+                  ])
+                }
+              >
+                <span className={`explorer-caret${row.expanded ? " open" : ""}`} aria-hidden="true">
+                  ▸
+                </span>
+                {row.repo ? (
+                  <span className="repo-label">
+                    <span>
+                      <span className="explorer-name">{row.name}</span>
+                      <span className="repo-count" title="Changed files">
+                        {row.repo.count}
+                      </span>
+                    </span>
+                    <span>
+                      <small>
+                        <Icon name="branch" />
+                        {row.repo.branch}
+                      </small>
+                      <span className="explorer-stats">
+                        <span className="explorer-stat-add">+{row.repo.added}</span>
+                        <span className="explorer-stat-del">−{row.repo.removed}</span>
+                      </span>
+                    </span>
+                  </span>
+                ) : (
+                  <>
+                    <FileIcon name={iconLeaf} dir />
+                    <span className="explorer-name">{row.name}</span>
+                    <span className="explorer-status-slot">
+                      {row.hasDirty && !row.changeMode && (
+                        <span className="explorer-dir-dirty" title="Contains changes" />
+                      )}
+                    </span>
+                  </>
+                )}
+              </button>
+            );
+          }
+
+          const f = row.changeRow?.file;
+          const showStats = filter === "changes" && f;
+          const hasCounts = f && (f.added != null || f.removed != null);
+          const tooltip = row.changeRow?.tooltip ?? row.relPath;
+
           return (
             <button
               key={row.key}
               type="button"
               role="treeitem"
               aria-level={row.depth + 1}
-              aria-expanded={row.expanded}
-              aria-selected={isFocused}
+              aria-selected={row.active || isFocused}
               tabIndex={tabIndex}
               data-tree-key={row.key}
-              className={`explorer-row explorer-dir-row${row.dimmed ? " explorer-dim" : ""}`}
+              className={`explorer-row explorer-file-row${row.active ? " active" : ""}${row.colorStatus ? ` git-${row.colorStatus}` : ""}`}
               style={{ "--depth": row.depth } as CSSProperties}
-              title={row.relPath}
+              title={tooltip}
               onFocus={() => setFocusedKey(row.key)}
-              onClick={toggle}
               onContextMenu={(e) =>
-                menu.open(e, "Folder actions", [
-                  { label: row.expanded ? "Collapse folder" : "Expand folder", run: toggle },
+                menu.open(e, "File actions", [
+                  {
+                    label: showStats ? "Open changes" : "Open file",
+                    run: () => activateFileRow(row, true),
+                  },
+                  { label: "Preview", run: () => activateFileRow(row, false) },
                   ...paths(),
                 ])
               }
+              onClick={() => activateFileRow(row, false)}
+              onDoubleClick={() => activateFileRow(row, true)}
             >
-              <span className={`explorer-caret${row.expanded ? " open" : ""}`} aria-hidden="true">
-                ▸
-              </span>
-              <FileIcon name={iconLeaf} dir />
+              <span className="explorer-caret-spacer" aria-hidden="true" />
+              <FileIcon name={row.name.replace(/\/$/, "")} dir={row.relPath.endsWith("/")} />
               <span className="explorer-name">{row.name}</span>
+              {showStats && (
+                <span className="explorer-stats">
+                  {hasCounts ? (
+                    <>
+                      {f.added ? <span className="explorer-stat-add">+{f.added}</span> : null}
+                      {f.removed ? <span className="explorer-stat-del">−{f.removed}</span> : null}
+                    </>
+                  ) : (
+                    <span className="explorer-stat-unknown" title="Line count unavailable">
+                      —
+                    </span>
+                  )}
+                </span>
+              )}
               <span className="explorer-status-slot">
-                {row.hasDirty && !row.changeMode && (
-                  <span className="explorer-dir-dirty" title="Contains changes" />
+                {row.statusLetter && (
+                  <span
+                    className={`explorer-git-status${row.colorStatus ? ` cs-${row.colorStatus}` : ""}`}
+                    title={row.colorStatus}
+                  >
+                    {row.statusLetter}
+                  </span>
                 )}
               </span>
             </button>
           );
-        }
-
-        const f = row.changeRow?.file;
-        const showStats = filter === "changes" && f;
-        const hasCounts = f && (f.added != null || f.removed != null);
-        const tooltip = row.changeRow?.tooltip ?? row.relPath;
-
-        return (
-          <button
-            key={row.key}
-            type="button"
-            role="treeitem"
-            aria-level={row.depth + 1}
-            aria-selected={row.active || isFocused}
-            tabIndex={tabIndex}
-            data-tree-key={row.key}
-            className={`explorer-row explorer-file-row${row.active ? " active" : ""}${row.colorStatus ? ` git-${row.colorStatus}` : ""}`}
-            style={{ "--depth": row.depth } as CSSProperties}
-            title={tooltip}
-            onFocus={() => setFocusedKey(row.key)}
-            onContextMenu={(e) =>
-              menu.open(e, "File actions", [
-                {
-                  label: showStats ? "Open changes" : "Open file",
-                  run: () => activateFileRow(row, true),
-                },
-                { label: "Preview", run: () => activateFileRow(row, false) },
-                ...paths(),
-              ])
-            }
-            onClick={() => activateFileRow(row, false)}
-            onDoubleClick={() => activateFileRow(row, true)}
-          >
-            <span className="explorer-caret-spacer" aria-hidden="true" />
-            <FileIcon name={row.name.replace(/\/$/, "")} dir={row.relPath.endsWith("/")} />
-            <span className="explorer-name">{row.name}</span>
-            {showStats && (
-              <span className="explorer-stats">
-                {hasCounts ? (
-                  <>
-                    {f.added ? <span className="explorer-stat-add">+{f.added}</span> : null}
-                    {f.removed ? <span className="explorer-stat-del">−{f.removed}</span> : null}
-                  </>
-                ) : (
-                  <span className="explorer-stat-unknown" title="Line count unavailable">
-                    —
-                  </span>
-                )}
-              </span>
-            )}
-            <span className="explorer-status-slot">
-              {row.statusLetter && (
-                <span
-                  className={`explorer-git-status${row.colorStatus ? ` cs-${row.colorStatus}` : ""}`}
-                  title={row.colorStatus}
-                >
-                  {row.statusLetter}
-                </span>
-              )}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+        })}
+      </div>
+    </>
   );
 }

@@ -920,6 +920,43 @@ describe("server restart with projects", () => {
     fs.rmSync(base, { recursive: true, force: true });
   });
 
+  it("saves watched repositories by project, validates paths and restores automatic discovery", async () => {
+    const { base, web } = seed();
+    const { frames, send, stop } = await start(base, web);
+    try {
+      const set = (paths: unknown) =>
+        send({ type: "set_watched_repositories", projectId: "proj-1", paths });
+      set(["../other"]);
+      await until(
+        () => frames.some((f) => f.type === "error" && f.message === "Invalid repository list"),
+        "invalid path",
+      );
+      for (const paths of [["a", "nested/b"], null]) {
+        const n = frames.length;
+        set(paths);
+        await until(
+          () =>
+            frames
+              .slice(n)
+              .some((f) => f.type === "project_updated" && (f.project as Project).id === "proj-1"),
+          "project update",
+        );
+        const p = frames
+          .slice(n)
+          .find((f) => f.type === "project_updated" && (f.project as Project).id === "proj-1")!
+          .project as Project;
+        expect(p.watchedRepositories).toEqual(paths ?? undefined);
+        const stored = JSON.parse(
+          fs.readFileSync(path.join(base, ".agent-team/projects/proj-1/project.json"), "utf8"),
+        ) as Project;
+        expect(stored.watchedRepositories).toEqual(paths ?? undefined);
+      }
+    } finally {
+      stop();
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it("defaults existing projects to development and validates Cursor modes", async () => {
     const { base, web } = seed();
     const { frames, send, stop } = await start(base, web);

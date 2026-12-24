@@ -21,6 +21,7 @@ const ExplorerView = lazy(async () => ({
 export interface FilesPaneProps {
   wsId: string | null;
   wsName: string | null;
+  repositoryFilter?: import("./RepositoryFilter").RepositoryFilterProps;
   dirtyHint: number;
   branchHint: string | null;
   expanded: boolean;
@@ -67,6 +68,7 @@ function scopeChipLabel(scope: ChangesScope, branchBase: string | null): string 
 export function FilesPane({
   wsId,
   wsName,
+  repositoryFilter,
   dirtyHint,
   branchHint,
   expanded,
@@ -374,6 +376,7 @@ export function FilesPane({
             <ExplorerView
               wsId={wsId}
               root={activeRoot}
+              repositoryFilter={repositoryFilter}
               rootsApiSupported={rootsApiSupported}
               activeTab={activeTab}
               filter={filter}

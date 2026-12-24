@@ -186,7 +186,9 @@ export class Server {
         const siblings = [...this.workspaces.values()].filter(
           (w) => w.projectLink?.projectId === projectId && (w.archivedAt == null || w.id === ws.id),
         );
+        const project = this.projects.get(projectId);
         return siblings.map((w) => ({
+          watchedRepositories: project?.root === w.cwd ? project.watchedRepositories : undefined,
           workspaceId: w.id,
           cwd: w.cwd,
           branch: w.git?.branch ?? null,
@@ -652,6 +654,12 @@ export class Server {
         }
         return;
       }
+
+      case "set_watched_repositories":
+        this.projectAction(ws, () =>
+          this.projects.setWatchedRepositories(msg.projectId as string, msg.paths),
+        );
+        return;
 
       case "set_cursor_permission":
         this.projectAction(ws, () =>

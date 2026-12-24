@@ -191,6 +191,7 @@ export function DocumentHost({
   const tabRoot = roots.find((r) => r.id === tab.document.rootId);
   const tabRootId = tabRoot?.id ?? null;
   const tabRootPath = tabRoot?.path ?? null;
+  const multi = tabRoot?.isGit === false;
   const isScoped =
     !tab.document.external && tab.document.rootId !== EXTERNAL_ROOT_ID && !!tabRootId;
 
@@ -292,9 +293,10 @@ export function DocumentHost({
           q.set("ws", wsId);
           q.set("root", tabRootId);
           q.set("scope", comparison);
+          if (multi) q.set("multi", "1");
           if (comparison === "branch" && tab.against) q.set("against", tab.against);
           res = await fetch(`api/diff/file?${q}`);
-          if (res.status === 404 || res.status === 400) {
+          if (!multi && (res.status === 404 || res.status === 400)) {
             res = await fetchLegacy();
           }
         } else {
@@ -318,6 +320,7 @@ export function DocumentHost({
     wsId,
     tab.kind,
     tab.comparison,
+    multi,
     tab.document.rootId,
     tab.document.path,
     tab.document.sourceWsId,

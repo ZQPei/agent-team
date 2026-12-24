@@ -67,7 +67,7 @@ function git(cwd: string, args: string[], ok: number[] = []): Promise<string | n
   return new Promise((resolve) => {
     execFile(
       "git",
-      args,
+      ["--no-optional-locks", "-c", "core.fsmonitor=false", ...args],
       { cwd, encoding: "utf-8", timeout: 15_000, maxBuffer: 64 * 1024 * 1024 },
       (err, stdout) => {
         if (!err) resolve(stdout);
@@ -154,7 +154,7 @@ async function lineCount(file: string): Promise<number | null> {
   }
 }
 
-async function mapBounded<T, R>(
+export async function mapBounded<T, R>(
   items: T[],
   concurrency: number,
   fn: (item: T) => Promise<R>,
@@ -171,14 +171,19 @@ async function mapBounded<T, R>(
   return out;
 }
 
+export async function branchComparison(top: string, prBase?: string | null) {
+  const base = await baseOf(top, prBase);
+  const fork = base ? (await git(top, ["merge-base", base, "HEAD"]))?.trim() : null;
+  const against = fork || ((await verify(top, "HEAD")) ? "HEAD" : EMPTY_TREE);
+  return { base: fork ? base : null, against };
+}
+
 export async function changes(dir: string, prBase?: string | null): Promise<Changes> {
   const top = (await git(dir, ["rev-parse", "--show-toplevel"]))?.trim();
   if (!top) throw new NotARepository(dir);
   // Detached: none. Named even before the first commit.
   const branch = (await git(top, ["symbolic-ref", "--quiet", "--short", "HEAD"]))?.trim() || null;
-  const base = await baseOf(top, prBase);
-  const fork = base ? (await git(top, ["merge-base", base, "HEAD"]))?.trim() : null;
-  const against = fork || ((await verify(top, "HEAD")) ? "HEAD" : EMPTY_TREE);
+  const { base, against } = await branchComparison(top, prBase);
   const [names, nums, others] = await Promise.all([
     git(top, ["diff", "--name-status", "-z", "-M", against]),
     git(top, ["diff", "--numstat", "-z", "-M", against]),
@@ -209,7 +214,7 @@ export async function changes(dir: string, prBase?: string | null): Promise<Chan
   return {
     top,
     branch,
-    base: fork ? base : null,
+    base,
     against,
     files,
     truncated,

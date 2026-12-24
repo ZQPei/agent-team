@@ -1,3 +1,4 @@
+import { repositoryChanges, repositoryFileDiff } from "../../repo/repository-changes";
 import * as fs from "fs";
 import * as os from "os";
 import type * as http from "http";
@@ -323,6 +324,26 @@ export class Files {
       if (rootId !== null) {
         const found = await this.authorizedRoot(ws, rootId);
         if ("error" in found) return reply(found.status, { error: found.error });
+        if (q("multi") === "1" && !found.root.isGit) {
+          if (one) {
+            const scope = q("scope") as DiffScope;
+            if (!VALID_DIFF_SCOPES.has(scope)) return reply(400, { error: "Invalid diff scope" });
+            return reply(
+              200,
+              await repositoryFileDiff(found.root.path, q("path"), q("old"), scope, q("against")),
+            );
+          }
+          const mode = q("mode");
+          if (mode !== "branch" && mode !== "local")
+            return reply(400, { error: "Invalid diff mode" });
+          const source = this.rootSources(ws).find(
+            (s) => found.root.workspaceIds.includes(s.workspaceId) && s.watchedRepositories,
+          );
+          return reply(
+            200,
+            await repositoryChanges(found.root.path, mode, source?.watchedRepositories),
+          );
+        }
         await runFor(found.root.path, found.root.workspaceIds.includes(ws));
         return;
       }

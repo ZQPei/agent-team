@@ -281,12 +281,21 @@ describe("workbench HTTP endpoints", () => {
       undefined,
       undefined,
       (id) =>
-        id === "w-main" || id === "w-wt"
+        id === "all" || id === "watched"
           ? [
-              { workspaceId: "w-main", cwd: mainDir, isPrimary: id === "w-main" },
-              { workspaceId: "w-wt", cwd: wtDir, isPrimary: id === "w-wt" },
+              {
+                workspaceId: id,
+                cwd: tmp,
+                isPrimary: true,
+                watchedRepositories: id === "watched" ? ["wt-feat"] : undefined,
+              },
             ]
-          : [],
+          : id === "w-main" || id === "w-wt"
+            ? [
+                { workspaceId: "w-main", cwd: mainDir, isPrimary: id === "w-main" },
+                { workspaceId: "w-wt", cwd: wtDir, isPrimary: id === "w-wt" },
+              ]
+            : [],
     );
 
     const server = http.createServer((req, res) => handler.handle(req, res));
@@ -346,6 +355,59 @@ describe("workbench HTTP endpoints", () => {
       );
       expect(fileDiffRes.status).toBe(200);
       expect(fileDiffRes.body.diff).toContain("+hello");
+
+      // Same root, different project filters. Filenames also collide.
+      fs.writeFileSync(path.join(mainDir, "src/app.ts"), "main change\n");
+      git(mainDir, "add", "src/app.ts");
+      fs.mkdirSync(path.join(tmp, "nested", "clean"), { recursive: true });
+      git(path.join(tmp, "nested", "clean"), "init", "-q", "-b", "main");
+      fs.symlinkSync(mainDir, path.join(tmp, "alias"));
+      fs.symlinkSync(tmp, path.join(tmp, "loop"));
+      fs.mkdirSync(path.join(tmp, "node_modules", "ignored"), { recursive: true });
+      git(path.join(tmp, "node_modules", "ignored"), "init", "-q");
+      const root = (await getJson("/api/files/roots?ws=all")).body.activeRootId as string;
+      const query = `root=${root}&multi=1`;
+      const list = async (ws: string, mode = "local") =>
+        (await getJson(`/api/diff?ws=${ws}&${query}&mode=${mode}`)).body;
+      const all = await list("all");
+      expect(all.repositories).toEqual([
+        { path: "main", branch: "main" },
+        { path: "nested/clean", branch: "main" },
+        { path: "wt-feat", branch: "feat/ui" },
+      ]);
+      expect(all.staged).toMatchObject([{ path: "main/src/app.ts", repository: "main" }]);
+      expect(all.unstaged).toMatchObject([{ path: "wt-feat/src/app.ts", repository: "wt-feat" }]);
+      expect((await list("watched")).staged).toEqual([]);
+      expect((await list("all")).staged).toHaveLength(1);
+      const diff = (file: string, scope: string, extra = "") =>
+        getJson(`/api/diff/file?ws=all&${query}&path=${file}&scope=${scope}${extra}`);
+      expect((await diff("main/src/app.ts", "staged")).body.diff).toContain("+main change");
+      expect((await diff("wt-feat/src/app.ts", "unstaged")).body.diff).toContain(
+        "+export const v = 2;",
+      );
+      expect((await diff("wt-feat/untracked.txt", "untracked")).body.diff).toContain("+hello");
+      const files = (await list("watched", "branch")).files as { path: string; against: string }[];
+      expect(files.every((f) => f.path.startsWith("wt-feat/"))).toBe(true);
+      const base = files.find((f) => f.path === "wt-feat/src/app.ts")!.against;
+      expect((await diff("wt-feat/src/app.ts", "branch", "&against=" + base)).body.diff).toContain(
+        "+export const v = 2;",
+      );
+      expect((await diff("wt-feat/src/app.ts", "branch")).body.diff).toContain(
+        "+export const v = 2;",
+      );
+      git(mainDir, "mv", "README.md", "file.md");
+      expect((await list("all")).staged).toContainEqual(
+        expect.objectContaining({ path: "main/file.md", oldPath: "main/README.md" }),
+      );
+      expect((await diff("main/file.md", "staged", "&old=wt-feat/README.md")).status).toBe(400);
+      expect((await diff("alias/src/app.ts", "staged")).status).toBe(400);
+      expect((await diff("../outside/secret", "untracked")).status).toBe(400);
+      fs.symlinkSync(tmp, path.join(wtDir, "escape"));
+      expect((await diff("wt-feat/escape/external-report.md", "untracked")).status).toBe(400);
+      fs.rmSync(path.join(wtDir, "src"), { recursive: true });
+      expect((await diff("wt-feat/src/app.ts", "unstaged")).body.diff).toContain(
+        "-export const v = 1;",
+      );
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }
