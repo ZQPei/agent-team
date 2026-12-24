@@ -84,6 +84,122 @@ describe("project groups", () => {
     onDeleteProject: vi.fn(),
   });
 
+  it("migrates local settings only to an empty server and uses the server's live order", () => {
+    const order = { pinned: ["w1"], projects: ["project:p1"], sessions: { "project:p1": ["w1"] } };
+    localStorage.setItem("sidebar:order:v1", JSON.stringify(order));
+    const props = { ...sidebarProps(), onSidebarChange: vi.fn(), onArchiveSession: vi.fn() };
+    const view = render(<Sidebar {...props} sidebarOrder={null} />);
+    expect(props.onSidebarChange).toHaveBeenCalledWith({ kind: "import", order });
+    view.rerender(<Sidebar {...props} sidebarOrder={{ ...order, pinned: [] }} />);
+    expect(view.container.querySelector(".sidebar-pinned-pane .task-item")).toBeNull();
+    expect(view.container.querySelector(".sidebar-pinned-pane .sidebar-pane-body")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Pin session modules" }));
+    expect(props.onSidebarChange).toHaveBeenLastCalledWith({ kind: "pin", id: "w1", pinned: true });
+    view.rerender(<Sidebar {...props} sidebarOrder={order} />);
+    expect(view.getAllByRole("button", { name: "Unpin session modules" })).toHaveLength(2);
+    fireEvent.click(view.container.querySelector(".sidebar-pinned-pane .session-archive")!);
+    expect(props.onArchiveSession).toHaveBeenCalledWith(worker.id);
+    fireEvent.click(view.container.querySelector(".sidebar-pinned-pane .session-pin")!);
+    expect(props.onSidebarChange).toHaveBeenLastCalledWith({
+      kind: "pin",
+      id: "w1",
+      pinned: false,
+    });
+    expect(props.onSelect).not.toHaveBeenCalled();
+    expect(props.onSidebarChange).toHaveBeenCalledTimes(3);
+  });
+
+  it("protects busy sessions and pinned leads against one-click archive", () => {
+    const props = { ...sidebarProps(), onArchiveSession: vi.fn() };
+    render(
+      <Sidebar
+        {...props}
+        workspaces={[lead, { ...worker, agents: [{ busy: true } as Workspace["agents"][number]] }]}
+        sidebarOrder={{ pinned: ["lead"], projects: [], sessions: {} }}
+      />,
+    );
+    const buttons = document.querySelectorAll<HTMLButtonElement>(".session-archive");
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) expect(button.disabled).toBe(true);
+  });
+
+  it("pins a shortcut without duplicating session state and hides archived pins", () => {
+    const props = sidebarProps();
+    const view = render(<Sidebar {...props} />);
+    const pinned = () => document.querySelector(".sidebar-pinned-pane .task-item");
+    fireEvent.click(view.getByLabelText("Session actions for modules"));
+    fireEvent.click(view.getByRole("menuitem", { name: "Pin session" }));
+    expect(pinned()?.textContent).toContain("modules");
+    expect(view.container.querySelector(".ws-group-items .task-item")).not.toBeNull();
+    fireEvent.click(pinned()!);
+    expect(props.onSelect).toHaveBeenCalledWith(worker.id);
+    view.unmount();
+    const app = render(<Sidebar {...props} />);
+    expect(pinned()).not.toBeNull();
+    app.rerender(<Sidebar {...props} projects={[{ ...project, archivedAt: NOW }]} />);
+    expect(pinned()).toBeNull();
+    app.rerender(<Sidebar {...props} workspaces={[lead, { ...worker, archivedAt: NOW }]} />);
+    expect(pinned()).toBeNull();
+    app.rerender(<Sidebar {...props} workspaces={[lead, { ...worker, name: "new name" }]} />);
+    expect(pinned()?.textContent).toContain("new name");
+    fireEvent.click(app.getByLabelText("Pinned actions for new name"));
+    fireEvent.click(app.getByRole("menuitem", { name: "Unpin session" }));
+    expect(pinned()).toBeNull();
+  });
+
+  it("orders projects, their sessions and pinned shortcuts independently across reloads", () => {
+    const other = ws("other", { cwd: "/other" });
+    const second = { ...worker, id: "w2", name: "tests" };
+    const props = { ...sidebarProps(), workspaces: [lead, worker, second, other] };
+    const app = render(<Sidebar {...props} />);
+    const moveDown = (label: string) =>
+      fireEvent.keyDown(app.getByLabelText(label), { key: "ArrowDown", altKey: true });
+    moveDown("Actions for clice");
+    moveDown("Session actions for modules");
+    fireEvent.click(app.getByLabelText("Session actions for modules"));
+    fireEvent.click(app.getByRole("menuitem", { name: "Pin session" }));
+    fireEvent.click(app.getByLabelText("Actions for clice"));
+    fireEvent.click(app.getByRole("menuitem", { name: "Pin lead session" }));
+    moveDown("Pinned actions for clice · lead");
+    app.unmount();
+    const { container } = render(
+      <Sidebar {...props} workspaces={[lead, { ...worker, lastMessageAt: NOW }, second, other]} />,
+    );
+    const names = (selector: string) =>
+      Array.from(container.querySelectorAll(selector), (el) => el.textContent);
+    expect(names(".ws-group-label")).toEqual(["other", "clice"]);
+    expect(names(".ws-group-items .task-name-text .clip")).toEqual(["other", "tests", "modules"]);
+    expect(names(".sidebar-pinned-pane .task-name-text .clip")).toEqual([
+      "modules",
+      "clice · lead",
+    ]);
+    expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
+  it("drags sessions in the same project and cancels pending moves on Escape", () => {
+    const props = sidebarProps();
+    const second = { ...worker, id: "second", name: "tests" };
+    const { container } = render(<Sidebar {...props} workspaces={[lead, worker, second]} />);
+    const rows = () => [...container.querySelectorAll<HTMLElement>(".ws-group-items .task-item")];
+    const [first, last] = rows();
+    vi.spyOn(first, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 50, 250, 30));
+    vi.spyOn(last, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 80, 250, 30));
+    const pointer = { button: 0, pointerId: 1, isPrimary: true, pointerType: "mouse" };
+    const start = () => {
+      fireEvent.pointerDown(first, { ...pointer, clientY: 65 });
+      fireEvent.pointerMove(window, { ...pointer, clientY: 95 });
+    };
+    start();
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.pointerUp(window, { ...pointer, clientY: 95 });
+    expect(rows()).toEqual([first, last]);
+    start();
+    fireEvent.pointerUp(window, { ...pointer, clientY: 95 });
+    expect(rows()).toEqual([last, first]);
+    fireEvent.click(first, { detail: 1 });
+    expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
   it("stand for their lead: the project's row opens it, and it is not listed again", () => {
     const props = sidebarProps();
     const { container } = render(<Sidebar {...props} />);
@@ -104,7 +220,7 @@ describe("project groups", () => {
   it("draw the sidebar's buttons as icons, not a font's glyphs of three sizes", () => {
     const { container } = render(<Sidebar {...sidebarProps()} />);
     const buttons = [
-      ...container.querySelectorAll(".sidebar-header button, .ws-group-add, .task-delete"),
+      ...container.querySelectorAll(".sidebar-header button, .ws-group-add, .task-more"),
     ];
     expect(buttons.length).toBeGreaterThanOrEqual(5);
     for (const b of buttons) {
@@ -181,21 +297,9 @@ describe("project groups", () => {
         "0px",
       ]);
       expect(getComputedStyle(row.querySelector(".unread-badge")!).flexShrink).toBe("0");
-      // The time and × lie over the name's end, shown on hover: nothing
-      // moves, and the × stays in the keyboard's reach.
-      const hover = container.querySelector(".task-item .task-hover")!;
-      expect([...hover.children].map((e) => e.className)).toEqual(["task-time", "task-delete"]);
-      const shown = getComputedStyle(hover);
-      expect([shown.position, shown.opacity, shown.pointerEvents]).toEqual([
-        "absolute",
-        "0",
-        "none",
-      ]);
-      expect(getComputedStyle(hover.querySelector(".task-delete")!).display).not.toBe("none");
-      // An archived row's overlay brings its own time over the inline one.
-      expect(css).toMatch(
-        /\.task-item-archived:hover \.task-name \.task-time \{\s*visibility: hidden;/,
-      );
+      const more = container.querySelector(".task-item .task-more")!;
+      expect(more.getAttribute("aria-haspopup")).toBe("menu");
+      expect(getComputedStyle(more).flexShrink).toBe("0");
     } finally {
       sheet.remove();
     }
@@ -221,13 +325,50 @@ describe("project groups", () => {
     expect(props.onSelect).not.toHaveBeenCalled();
   });
 
+  it("opens the same commands on right-click and overflow without changing sessions", () => {
+    const props = {
+      ...sidebarProps(),
+      onRenameSession: vi.fn(),
+      onArchiveSession: vi.fn(),
+      onOpenBoard: vi.fn(),
+    };
+    const { container, getByRole, getByLabelText, queryByRole } = render(<Sidebar {...props} />);
+    const row = container.querySelector(".task-item")!;
+    expect(fireEvent.contextMenu(row, { clientX: 1020, clientY: 750 })).toBe(false);
+    const entries = getByRole("menu").textContent;
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(queryByRole("menu")).toBeNull();
+    fireEvent.click(getByLabelText("Session actions for modules"));
+    expect(getByRole("menu").textContent).toBe(entries);
+    fireEvent.click(getByRole("menuitem", { name: "Archive session" }));
+    expect(props.onArchiveSession).toHaveBeenCalledWith("w1");
+    fireEvent.contextMenu(container.querySelector(".ws-group-project")!);
+    fireEvent.click(getByRole("menuitem", { name: "Rename lead session" }));
+    const input = getByLabelText("Session name");
+    fireEvent.change(input, { target: { value: "Lead notes" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(props.onRenameSession).toHaveBeenCalledWith("lead", "Lead notes");
+    expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
   it("delete the whole project from its overflow menu, a session on its own", () => {
     const props = sidebarProps();
-    const { getAllByTitle, getByLabelText, getByTitle } = render(<Sidebar {...props} />);
+    const { getByRole, getByLabelText, getByTitle } = render(<Sidebar {...props} />);
     fireEvent.click(getByLabelText("Actions for clice"));
     fireEvent.click(getByTitle("Delete project"));
     expect(props.onDeleteProject).toHaveBeenCalledWith("p1");
-    fireEvent.click(getAllByTitle("Delete")[0]);
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    const remove = () => {
+      fireEvent.click(getByLabelText("Session actions for modules"));
+      fireEvent.click(getByRole("menuitem", { name: "Delete session…" }));
+    };
+    remove();
+    expect(props.onDelete).not.toHaveBeenCalled();
+    remove();
+    confirm.mockRestore();
     expect(props.onDelete).toHaveBeenCalledWith("w1");
   });
 });

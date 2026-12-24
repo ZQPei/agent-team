@@ -422,7 +422,7 @@
     font-weight: 600;
     letter-spacing: 0.5px;
   }
-  .sidebar-workspaces-pane > .sidebar-pane-header {
+  .sidebar-pinned-pane > .sidebar-pane-header {
     min-height: calc(38px + env(safe-area-inset-top, 0px));
   }
   .sidebar-pane-sash {
@@ -436,8 +436,7 @@
   .sidebar-actions {
     gap: 0;
   }
-  .sidebar-pane-icon-btn,
-  .sidebar-header .sidebar-actions button {
+  .sidebar-pane-icon-btn {
     width: 36px;
     height: 36px;
   }
@@ -474,13 +473,13 @@
   }
   .ws-group-add,
   .ws-group-more,
-  .task-delete {
+  .task-more {
     width: 32px;
     height: 32px;
   }
   .ws-group-add .icon,
   .ws-group-more .icon,
-  .task-delete .icon {
+  .task-more .icon {
     width: 14px;
     height: 14px;
   }

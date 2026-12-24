@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { AUTO_RELOAD } from "../state/useServer";
+import { isDemoWorkspace } from "../dev/demoWorkspace";
 import { groupWorkspaces } from "../sidebar/groups";
 import type { Server, Workspace } from "../state/useServer";
 
@@ -125,18 +126,25 @@ export function useWorkspaceNavigation(
     },
     [onSelectWorkspace, setNotice],
   );
+  const beforeDemo = useRef<string | null>(null);
   const onDeleteWorkspace = useCallback(
     (id: string) => {
       deleteWorkspace(id);
-      setActiveWsId((cur) => (cur === id ? null : cur));
+      if (isDemoWorkspace(id)) {
+        const previous = beforeDemo.current;
+        setActiveWsId((cur) => (isDemoWorkspace(cur) ? previous : cur));
+      } else setActiveWsId((cur) => (cur === id ? null : cur));
     },
     [deleteWorkspace],
   );
   const onReplayDemo = useCallback(() => {
-    const wsId = startReplayDemo();
-    setActiveWsId(wsId);
-    setSidebarOpen(false);
-  }, [startReplayDemo]);
+    beforeDemo.current = activeWsId;
+    void startReplayDemo()
+      .then((wsId) => {
+        if (wsId) select(wsId);
+      })
+      .catch(() => setNotice("Could not load the rendering demo."));
+  }, [activeWsId, startReplayDemo, select, setNotice]);
   const clearFinished = useCallback((wsId: string) => {
     setFinishedStatus((prev) => {
       if (!(wsId in prev)) return prev;

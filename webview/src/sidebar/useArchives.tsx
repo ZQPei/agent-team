@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Workspace } from "../state/useServer";
-import { Icon } from "../panels/Icon";
-import { formatRelative } from "../format";
+import { isDemoWorkspace } from "../dev/demoWorkspace";
 import { archivedWorkspaces, type WorkspaceGroup } from "./groups";
 import type { SidebarProps } from "./Sidebar";
 
 export function useArchives(
   p: Pick<SidebarProps, "workspaces" | "projects" | "activeWsId" | "onSelect" | "onPurgeArchived">,
   groups: WorkspaceGroup[],
-  now: number,
-  deleteButton: (ws: Workspace) => ReactNode,
+  archivedItem: (ws: Workspace, folder: string | null) => ReactNode,
 ) {
   const archived = archivedWorkspaces(p.workspaces, p.projects);
   const activeIsArchived = archived.some((w) => w.id === p.activeWsId);
@@ -50,40 +48,6 @@ export function useArchives(
 
   const toggleArchive = (key: string, currentOpen: boolean) =>
     setArchiveOverrides((prev) => ({ ...prev, [key]: !currentOpen }));
-
-  const archivedItem = (ws: Workspace, folder: string | null) => {
-    const active = ws.id === p.activeWsId;
-    return (
-      <div
-        key={ws.id}
-        className={`task-item task-item-archived${active ? " active" : ""}`}
-        onClick={() => p.onSelect(ws.id)}
-        title={folder ? `${ws.name} · ${ws.cwd}` : ws.name}
-      >
-        <span className="task-status-slot">
-          <span className="task-status idle" aria-hidden="true">
-            <Icon name="sessions" className="task-icon" />
-          </span>
-        </span>
-        <div className="task-info">
-          <div className="task-name">
-            <span className="task-name-text">
-              <span className="clip" title={folder ? `${ws.name} (${folder})` : ws.name}>
-                {ws.name}
-              </span>
-            </span>
-            <span className="task-age">
-              {formatRelative(ws.lastMessageAt ?? ws.createdAt, now)}
-            </span>
-          </div>
-        </div>
-        <span className="task-hover">
-          <span className="task-time">{formatRelative(ws.lastMessageAt ?? ws.createdAt, now)}</span>
-          {deleteButton(ws)}
-        </span>
-      </div>
-    );
-  };
 
   // A group's archived sessions: starts open if it holds the active session,
   // but an explicit user click always toggles it freely.
@@ -165,7 +129,7 @@ export function useArchives(
             </span>
             <span className="ws-group-label">Archived</span>
             {showArchived && <span className="ws-group-count">{archived.length}</span>}
-            {showArchived && (
+            {showArchived && archived.some((w) => !isDemoWorkspace(w.id)) && (
               <button
                 type="button"
                 className="ws-archived-purge"

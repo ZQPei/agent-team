@@ -79,7 +79,7 @@ it("retries the current search on reconnect", () => {
 });
 it("retains the latest directory suggestions when a previous prefix replies late", () => {
   const socket = boot();
-  click('[title="New workspace"]');
+  click('[title="New project or session"]');
   const input = document.querySelector<HTMLInputElement>(".path-field input")!;
   for (const value of ["/a", "/ab"]) {
     fireEvent.change(input, { target: { value } });

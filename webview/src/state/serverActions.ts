@@ -1,5 +1,6 @@
 import type { CursorPermission } from "../../../shared/cursor-permission";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { DEMO_ARCHIVE_ID, DEMO_WS_ID, isDemoWorkspace } from "../dev/demoWorkspace";
 import type { useConnection } from "./connection";
 
 export function useServerActions(
@@ -9,6 +10,8 @@ export function useServerActions(
   setLastError: (message: string | null) => void,
   latest: React.RefObject<{ query?: string; prefix?: string }>,
 ) {
+  const replay = useRef<AbortController | null>(null);
+  useEffect(() => () => replay.current?.abort(), []);
   return {
     answerCursorApproval: useCallback(
       (workspaceId: string, agentId: string, requestId: string, allow: boolean) =>
@@ -38,7 +41,7 @@ export function useServerActions(
     ),
     cancelSubagent: useCallback(
       (wsId: string, agentId: string, taskId: string) => {
-        if (wsId === "replay-demo") {
+        if (wsId === DEMO_WS_ID) {
           // Demo workspace exists only client-side; emulate the stop locally.
           void import("../dev/replayFixture").then(({ cancelDemoSubagent }) =>
             cancelDemoSubagent(handleServerMessage, taskId),
@@ -51,11 +54,16 @@ export function useServerActions(
     ),
     // Plays the synthetic rendering-review fixture through the same dispatch
     // path as live server frames. Returns the demo workspace id.
-    startReplayDemo: useCallback(() => {
-      void import("../dev/replayFixture").then(({ startDemoReplay }) =>
-        startDemoReplay(handleServerMessage).catch((e) => console.error("[replay-demo]", e)),
+    startReplayDemo: useCallback(async () => {
+      replay.current?.abort();
+      const controller = new AbortController();
+      replay.current = controller;
+      const { startDemoReplay } = await import("../dev/replayFixture");
+      if (controller.signal.aborted) return null;
+      void startDemoReplay(handleServerMessage, controller.signal).catch((e) =>
+        console.error("[replay-demo]", e),
       );
-      return "replay-demo";
+      return DEMO_WS_ID;
     }, [handleServerMessage]),
     createWorkspace: useCallback(
       (name: string, path: string, hostId?: string, projectId?: string) =>
@@ -93,8 +101,16 @@ export function useServerActions(
       [latest, send],
     ),
     deleteWorkspace: useCallback(
-      (id: string) => send({ type: "delete_workspace", workspaceId: id }),
-      [send],
+      (id: string) => {
+        if (!isDemoWorkspace(id)) return send({ type: "delete_workspace", workspaceId: id });
+        replay.current?.abort();
+        replay.current = null;
+        for (const workspaceId of [DEMO_WS_ID, DEMO_ARCHIVE_ID]) {
+          handleServerMessage({ type: "workspace_deleted", workspaceId });
+        }
+        return true;
+      },
+      [send, handleServerMessage],
     ),
     addAgent: useCallback(
       (

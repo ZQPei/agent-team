@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import type { SidebarOrder } from "../../../shared/sidebar";
 import { HistoryDb } from "./history-db";
 import type { AgentState, Message, Workspace, WorkspaceState } from "./workspace";
 import type { CommandInfo, StreamEvent } from "../session/claude";
@@ -318,9 +319,9 @@ export function appendLog(baseDir: string, workspaceId: string, entry: unknown):
   fs.appendFileSync(file, JSON.stringify(entry) + "\n");
 }
 
-// Small runtime settings persisted outside config.toml (which stays
-// user-owned): currently just the default-account override.
+// Small runtime settings persisted outside the user-owned config.toml.
 export interface RuntimeSettings {
+  sidebarOrder?: SidebarOrder;
   defaultAccount?: string | null;
   // Last slash-command list reported by the Claude SDK (see Server.commands).
   commands?: CommandInfo[];

@@ -243,6 +243,16 @@ export function App() {
     setBoardProjectId((cur) => (cur === activeProject.id ? null : activeProject.id));
   }, [activeProject, closeAgentPopover, closeStatusSurface, setBoardProjectId, setSidebarOpen]);
 
+  const openProjectBoard = useCallback(
+    (id: string) => {
+      closeAgentPopover();
+      closeStatusSurface();
+      setSidebarOpen(false);
+      setBoardProjectId(id);
+    },
+    [closeAgentPopover, closeStatusSurface, setSidebarOpen, setBoardProjectId],
+  );
+
   const handleToggleSidebar = useCallback(() => {
     if (wb.layout.sidebarOverlay) {
       setSidebarOpen((open) => !open);
@@ -398,11 +408,8 @@ export function App() {
         workspacesExpanded: wb.workspacesExpanded,
         filesExpanded: wb.filesExpanded,
         filesRatio: wb.filesRatio,
-        filesDocked: wb.filesDocked,
-        isPhone: wb.layout.isPhone,
         onToggleWorkspaces: wb.toggleWorkspacesExpanded,
         onFilesRatioChange: wb.setFilesRatio,
-        onFilesDockedChange: wb.setFilesDocked,
         onResetFilesRatio: wb.resetFilesRatio,
         filesPane: (
           <FilesPane
@@ -487,6 +494,8 @@ export function App() {
         >
           <Sidebar
             workspaces={workspaces}
+            sidebarOrder={server.sidebarOrder}
+            onSidebarChange={server.updateSidebarOrder}
             projects={projects}
             activeWsId={activeWsId}
             connected={connected}
@@ -512,6 +521,11 @@ export function App() {
             workspacePreviews={import.meta.env.DEV ? undefined : workspacePreviews}
             onOpenWorkspacePreview={import.meta.env.DEV ? undefined : onOpenWorkspacePreview}
             onSelect={handleSelectWorkspace}
+            onRenameSession={server.renameWorkspace}
+            onArchiveSession={server.archiveWorkspace}
+            onRestoreSession={server.unarchiveWorkspace}
+            onOpenBoard={openProjectBoard}
+            onAddAgent={overlays.setAddAgentFor}
             onDelete={onDeleteWorkspace}
             onDeleteProject={askDeleteProject}
             onToggleGroup={toggleGroup}

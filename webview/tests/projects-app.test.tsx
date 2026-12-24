@@ -350,7 +350,10 @@ describe("a lead whose project the server could not read", () => {
 
   it("is deleted like any workspace", () => {
     const { sock } = boot([orphan], [], "lead");
-    fireEvent.click(document.querySelector('.task-item [title="Delete"]')!);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(document.querySelector(".task-item .task-more")!);
+    fireEvent.click(document.querySelector(".action-menu .sidebar-menu-danger")!);
+    confirm.mockRestore();
     expect(sock.frames().filter((f) => f.type === "delete_workspace")).toEqual([
       { type: "delete_workspace", workspaceId: "lead" },
     ]);

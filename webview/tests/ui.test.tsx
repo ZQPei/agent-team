@@ -303,6 +303,31 @@ describe("Sidebar archived section", () => {
     ...over,
   });
 
+  it("switches the workspace menu to Close demo and keeps sample archives out of Clear", () => {
+    const props = base({ workspaces: [ws("live")] });
+    const { container, getByRole, rerender } = render(<Sidebar {...props} />);
+    const openMenu = () => fireEvent.click(getByRole("button", { name: "More workspace actions" }));
+    openMenu();
+    fireEvent.click(getByRole("menuitem", { name: "Replay rendering demo" }));
+    expect(props.onReplayDemo).toHaveBeenCalledOnce();
+    rerender(
+      <Sidebar
+        {...props}
+        workspaces={[
+          ...props.workspaces,
+          ws("replay-demo"),
+          ws("replay-demo-archived", { archivedAt: NOW }),
+        ]}
+      />,
+    );
+    fireEvent.click(container.querySelector(".ws-archived-header")!);
+    expect(container.querySelector(".ws-archived-purge")).toBeNull();
+    openMenu();
+    fireEvent.click(getByRole("menuitem", { name: "Close demo" }));
+    expect(props.onDelete).toHaveBeenCalledWith("replay-demo");
+    expect(props.onPurgeArchived).not.toHaveBeenCalled();
+  });
+
   it("folds archived workspaces into a collapsed section, its count and Clear inside", () => {
     const props = base();
     const { container, getByTitle } = render(<Sidebar {...props} />);

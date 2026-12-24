@@ -4,7 +4,6 @@ import type { Project, Workspace } from "../state/useServer";
 import {
   CHAT_MIN,
   EXTERNAL_ROOT_ID,
-  FILES_RATIO_COLLAPSED_MIN,
   FILES_RATIO_DEFAULT,
   FILES_RATIO_MAX,
   FILES_RATIO_MIN,
@@ -52,7 +51,6 @@ export interface RevealRequest {
 export interface PaneFocusSnapshot {
   workspacesExpanded: boolean;
   filesExpanded: boolean;
-  filesDocked: boolean;
   filesFilter: FilesFilter;
 }
 
@@ -66,9 +64,7 @@ export interface WorkbenchController {
   diffFocusActive: boolean;
   toggleDiffFocus: () => boolean;
   filesRatio: number;
-  filesDocked: boolean;
-  setFilesRatio: (ratio: number, opts?: { collapsed?: boolean }) => void;
-  setFilesDocked: (docked: boolean) => void;
+  setFilesRatio: (ratio: number) => void;
   resetFilesRatio: () => void;
   filesFilter: FilesFilter;
   setFilesFilter: (filter: FilesFilter) => void;
@@ -142,16 +138,14 @@ export function useWorkbench(params: {
     workspacesExpanded: boolean;
     filesExpanded: boolean;
     filesRatio: number;
-    filesDocked: boolean;
     filesFilter: FilesFilter;
   }>(() => ({
     workspacesExpanded: initialLayout.workspacesExpanded,
     filesExpanded: initialLayout.filesExpanded,
     filesRatio: initialLayout.filesRatio,
-    filesDocked: initialLayout.filesDocked,
     filesFilter: initialLayout.filesFilter,
   }));
-  const { workspacesExpanded, filesExpanded, filesRatio, filesDocked, filesFilter } = paneState;
+  const { workspacesExpanded, filesExpanded, filesRatio, filesFilter } = paneState;
   const paneStateRef = useRef(paneState);
   paneStateRef.current = paneState;
   const [diffFocusSnapshot, setDiffFocusSnapshot] = useState<PaneFocusSnapshot | null>(null);
@@ -196,7 +190,6 @@ export function useWorkbench(params: {
       workspacesExpanded,
       filesExpanded,
       filesRatio,
-      filesDocked,
       filesFilter,
       changesScope,
     });
@@ -208,7 +201,6 @@ export function useWorkbench(params: {
     workspacesExpanded,
     filesExpanded,
     filesRatio,
-    filesDocked,
     filesFilter,
     changesScope,
   ]);
@@ -545,10 +537,6 @@ export function useWorkbench(params: {
     setPaneState((prev) => ({
       ...prev,
       filesExpanded: expanded,
-      filesDocked: false,
-      filesRatio: expanded
-        ? Math.max(FILES_RATIO_MIN, Math.min(FILES_RATIO_MAX, prev.filesRatio))
-        : prev.filesRatio,
     }));
   }, []);
 
@@ -569,10 +557,6 @@ export function useWorkbench(params: {
       return {
         ...prev,
         filesExpanded: nextExpanded,
-        filesDocked: false,
-        filesRatio: nextExpanded
-          ? Math.max(FILES_RATIO_MIN, Math.min(FILES_RATIO_MAX, prev.filesRatio))
-          : prev.filesRatio,
       };
     });
   }, []);
@@ -583,8 +567,6 @@ export function useWorkbench(params: {
     setPaneState((prev) => ({
       ...prev,
       filesExpanded: true,
-      filesDocked: false,
-      filesRatio: Math.max(FILES_RATIO_MIN, Math.min(FILES_RATIO_MAX, prev.filesRatio)),
       filesFilter:
         opts?.changesOnly !== undefined ? (opts.changesOnly ? "changes" : "all") : prev.filesFilter,
     }));
@@ -599,7 +581,6 @@ export function useWorkbench(params: {
         ...prev,
         workspacesExpanded: saved.workspacesExpanded,
         filesExpanded: saved.filesExpanded,
-        filesDocked: saved.filesDocked,
         filesFilter: saved.filesFilter,
       }));
       return false;
@@ -608,7 +589,6 @@ export function useWorkbench(params: {
     const snap: PaneFocusSnapshot = {
       workspacesExpanded: cur.workspacesExpanded,
       filesExpanded: cur.filesExpanded,
-      filesDocked: cur.filesDocked,
       filesFilter: cur.filesFilter,
     };
     diffFocusRef.current = snap;
@@ -619,37 +599,19 @@ export function useWorkbench(params: {
       ...prev,
       workspacesExpanded: false,
       filesExpanded: true,
-      filesDocked: false,
       filesFilter: "changes",
-      filesRatio: Math.max(FILES_RATIO_MIN, Math.min(FILES_RATIO_MAX, prev.filesRatio)),
     }));
     return true;
   }, []);
 
-  const setFilesRatio = useCallback((ratio: number, opts?: { collapsed?: boolean }) => {
-    setPaneState((prev) => {
-      const min = opts?.collapsed ? FILES_RATIO_COLLAPSED_MIN : FILES_RATIO_MIN;
-      return {
-        ...prev,
-        filesDocked: false,
-        filesRatio: Math.min(FILES_RATIO_MAX, Math.max(min, ratio)),
-      };
-    });
+  const setFilesRatio = useCallback((ratio: number) => {
+    setPaneState((prev) => ({
+      ...prev,
+      filesRatio: Math.min(FILES_RATIO_MAX, Math.max(FILES_RATIO_MIN, ratio)),
+    }));
   }, []);
 
-  const setFilesDocked = useCallback((docked: boolean) => {
-    setPaneState((prev) => (prev.filesExpanded ? prev : { ...prev, filesDocked: docked }));
-  }, []);
-
-  const resetFilesRatio = useCallback(() => {
-    setPaneState((prev) =>
-      prev.filesExpanded
-        ? { ...prev, filesDocked: false, filesRatio: FILES_RATIO_DEFAULT }
-        : prev.filesDocked
-          ? { ...prev, filesDocked: false, filesRatio: FILES_RATIO_DEFAULT }
-          : { ...prev, filesDocked: true },
-    );
-  }, []);
+  const resetFilesRatio = useCallback(() => setFilesRatio(FILES_RATIO_DEFAULT), [setFilesRatio]);
 
   const setFilesFilter = useCallback((filter: FilesFilter) => {
     setPaneState((prev) => {
@@ -657,10 +619,6 @@ export function useWorkbench(params: {
       return {
         ...prev,
         filesExpanded: nextExpanded,
-        filesDocked: nextExpanded ? false : prev.filesDocked,
-        filesRatio: nextExpanded
-          ? Math.max(FILES_RATIO_MIN, Math.min(FILES_RATIO_MAX, prev.filesRatio))
-          : prev.filesRatio,
         filesFilter: filter,
       };
     });
@@ -673,8 +631,6 @@ export function useWorkbench(params: {
         return {
           ...prev,
           filesExpanded: true,
-          filesDocked: false,
-          filesRatio: Math.max(FILES_RATIO_MIN, Math.min(FILES_RATIO_MAX, prev.filesRatio)),
           filesFilter: "changes",
         };
       }
@@ -858,8 +814,6 @@ export function useWorkbench(params: {
       setPaneState((prev) => ({
         ...prev,
         filesExpanded: true,
-        filesDocked: false,
-        filesRatio: Math.max(FILES_RATIO_MIN, Math.min(FILES_RATIO_MAX, prev.filesRatio)),
         filesFilter: "all",
       }));
       if (layoutRef.current.sidebarOverlay) openSidebarOverlay();
@@ -1016,9 +970,7 @@ export function useWorkbench(params: {
     diffFocusActive: diffFocusSnapshot !== null,
     toggleDiffFocus,
     filesRatio,
-    filesDocked,
     setFilesRatio,
-    setFilesDocked,
     resetFilesRatio,
     filesFilter,
     setFilesFilter,

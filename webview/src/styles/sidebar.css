@@ -105,7 +105,7 @@
 }
 
 /* Top pane header respects iOS standalone safe area without adding extra chrome. */
-.sidebar-workspaces-pane > .sidebar-pane-header {
+.sidebar-pinned-pane > .sidebar-pane-header {
   padding-top: env(safe-area-inset-top, 0px);
   min-height: calc(28px + env(safe-area-inset-top, 0px));
 }
@@ -138,7 +138,7 @@
 
 .sidebar-pane-title {
   flex-shrink: 0;
-  text-transform: uppercase;
+  text-transform: none;
   white-space: nowrap;
 }
 
@@ -166,8 +166,7 @@
   flex-shrink: 0;
 }
 
-.sidebar-pane-icon-btn,
-.sidebar-header .sidebar-actions button {
+.sidebar-pane-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -195,19 +194,17 @@
 }
 .ws-group-add .icon,
 .ws-group-more .icon,
-.task-delete .icon {
+.task-more .icon {
   width: 12px;
   height: 12px;
 }
 
-.sidebar-pane-icon-btn:active,
-.sidebar-header .sidebar-actions button:active {
+.sidebar-pane-icon-btn:active {
   color: var(--control-fg);
   background: rgba(255, 255, 255, 0.08);
 }
 @media (hover: hover) {
-  .sidebar-pane-icon-btn:hover,
-  .sidebar-header .sidebar-actions button:hover {
+  .sidebar-pane-icon-btn:hover {
     color: var(--control-fg);
     background: var(--bg-hover);
   }
@@ -289,6 +286,14 @@
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
+}
+
+.sidebar-header .sidebar-popover-menu {
+  width: max-content;
+  max-width: calc(100cqw - 16px);
+}
+.sidebar-header .sidebar-menu-label {
+  white-space: normal;
 }
 
 .sidebar-menu-heading {
@@ -582,7 +587,8 @@
 }
 
 .ws-group-add,
-.ws-group-more {
+.ws-group-more,
+.task-more {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -764,53 +770,14 @@
   gap: 5px;
   min-width: 0;
 }
-.task-time,
 .task-age {
   flex-shrink: 0;
   font-size: var(--fs-meta);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
-.task-time {
-  color: var(--text-secondary);
-}
-.task-item.active .task-time,
 .task-item.active .task-age {
   color: var(--meta-fg);
-}
-.task-item:hover .task-age,
-.task-item:focus-within .task-age {
-  visibility: hidden;
-}
-
-/* Session hover overlay: vertically centered over the trailing edge so text
-   never shifts on hover. */
-.task-hover {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  transform: translateY(-50%);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-left: 18px;
-  background: linear-gradient(to right, transparent, var(--row-bg) 16px);
-  opacity: 0;
-  pointer-events: none;
-}
-.task-item:hover .task-hover,
-.task-hover:focus-within {
-  opacity: 1;
-  pointer-events: auto;
-}
-.task-item-archived:hover .task-name .task-time {
-  visibility: hidden;
-}
-@media (hover: none) {
-  .task-item.active .task-hover {
-    opacity: 1;
-    pointer-events: auto;
-  }
 }
 
 .task-meta {
@@ -843,34 +810,14 @@
   text-align: center;
 }
 
-.task-delete {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border-radius: 4px;
-  opacity: 0;
-  flex-shrink: 0;
-}
-.task-hover .task-delete {
-  opacity: 1;
-}
-.task-delete:hover {
-  color: var(--danger-fg);
+.task-more[aria-expanded="true"],
+.task-more:hover {
   background: var(--bg-hover);
+  color: var(--text-strong);
 }
 
 .task-item.has-preview {
   padding-right: 32px;
-}
-.task-item.has-preview .task-hover {
-  right: 32px;
 }
 .task-preview-btn {
   position: absolute;
@@ -1111,4 +1058,168 @@
   opacity: 0.55;
   cursor: default;
   background: transparent;
+}
+
+/* Pinned shortcuts scroll independently and leave the project tree usable. */
+.sidebar-pinned-pane {
+  flex: 0 1 auto;
+  max-height: 33%;
+  min-height: calc(32px + env(safe-area-inset-top, 0px));
+}
+.sidebar-pinned-pane .sidebar-pane-body {
+  flex: 0 1 auto;
+  overscroll-behavior: contain;
+}
+.sidebar-pinned-pane .task-item {
+  padding-left: 10px;
+}
+.pinned-project {
+  max-width: 40%;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+}
+.sidebar-files-pane.is-collapsed {
+  margin-top: auto;
+}
+
+[data-sort-scope] {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.row-dragging {
+  opacity: 0.55;
+  cursor: grabbing;
+}
+.sidebar-panes [data-drop] {
+  position: relative;
+}
+.sidebar-panes [data-drop]::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.sidebar-panes [data-drop="before"]::after {
+  top: 0;
+}
+.sidebar-panes [data-drop="after"]::after {
+  bottom: 0;
+}
+.task-item > .row-grip {
+  display: none;
+}
+@media (any-pointer: coarse) {
+  .sidebar-panes .row-grip {
+    display: inline-flex;
+    flex: 0 0 26px;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    margin-right: -5px;
+    touch-action: none;
+    -webkit-touch-callout: none;
+    color: var(--text-muted);
+  }
+  .row-grip::before {
+    content: "";
+    width: 10px;
+    height: 15px;
+    background: radial-gradient(circle, currentColor 1px, transparent 1.3px) 0 0 / 5px 5px;
+  }
+  .row-grip .streaming-dot {
+    position: absolute;
+    right: 4px;
+    top: 5px;
+  }
+}
+
+.session-shortcuts {
+  display: inline-flex;
+  flex: none;
+  gap: 1px;
+  margin-right: -3px;
+}
+.session-shortcuts button,
+.session-restore {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 21px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.session-shortcuts .icon,
+.session-restore .icon {
+  width: 14px;
+  height: 14px;
+}
+.session-pin[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.session-pin[aria-pressed="true"] path {
+  fill: currentColor;
+}
+.session-shortcuts button:disabled,
+.session-restore:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (hover: hover) {
+  .session-shortcuts button:enabled:hover,
+  .session-restore:enabled:hover {
+    color: var(--text-strong);
+    background: var(--bg-active);
+  }
+}
+@media (any-pointer: coarse) {
+  .session-shortcuts button,
+  .session-restore {
+    width: 32px;
+    height: 32px;
+  }
+  .session-shortcuts .icon,
+  .session-restore .icon {
+    width: 16px;
+    height: 16px;
+  }
+}
+@container (max-width: 300px) {
+  .task-item:has(.session-shortcuts) .task-age {
+    display: none;
+  }
+}
+.sidebar-pinned-pane .task-name {
+  flex-direction: column;
+  gap: 0;
+  align-items: stretch;
+}
+.sidebar-pinned-pane .task-item {
+  height: 42px;
+}
+.sidebar-pinned-pane .pinned-project {
+  max-width: 100%;
+}
+
+/* Free the name column on desktop while keeping all actions in the tab order. */
+@media (hover: hover) and (pointer: fine) {
+  .task-item:not(:hover):not(:has(:focus-visible)) > .session-shortcuts,
+  .task-item > .task-more:not(:focus-visible) {
+    position: absolute;
+    right: 8px;
+    transform: scale(0);
+    pointer-events: none;
+  }
 }

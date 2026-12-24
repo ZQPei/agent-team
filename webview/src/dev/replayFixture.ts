@@ -1,8 +1,9 @@
 // Synthetic replay for reviewing every event-rendering path by eye.
-// Triggered by the 🎬 button in the sidebar; plays a scripted conversation
+// Triggered by the Workspaces menu; plays a scripted conversation
 // through the exact same dispatch pipeline as live server frames.
 
-export const DEMO_WS_ID = "replay-demo";
+import { DEMO_ARCHIVE_ID, DEMO_WS_ID } from "./demoWorkspace";
+export { DEMO_WS_ID };
 
 const AGENT = {
   id: "demo-agent",
@@ -110,11 +111,11 @@ export function buildFrames(): Frame[] {
   });
 
   // An archived sibling so the sidebar's Archived section shows up too.
-  frames.push({ type: "workspace_deleted", workspaceId: `${DEMO_WS_ID}-archived` });
+  frames.push({ type: "workspace_deleted", workspaceId: DEMO_ARCHIVE_ID });
   frames.push({
     type: "workspace_created",
     workspace: {
-      id: `${DEMO_WS_ID}-archived`,
+      id: DEMO_ARCHIVE_ID,
       name: "old-experiment",
       project: "replay-demo",
       hostId: "local",
@@ -627,9 +628,13 @@ function frameDelay(frame: Frame): number {
 
 export async function startDemoReplay(
   dispatch: (msg: Record<string, unknown>) => void,
+  signal: AbortSignal,
 ): Promise<void> {
   for (const frame of buildFrames()) {
+    if (signal.aborted) return;
     dispatch(frame);
+    // Mount both rows together before switching to the demo.
+    if (frame.type === "workspace_deleted" || frame.type === "workspace_created") continue;
     await new Promise((r) => setTimeout(r, frameDelay(frame)));
   }
   console.log("[replay-demo] finished");

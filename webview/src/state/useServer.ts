@@ -15,6 +15,7 @@ import { projectReducer } from "./projectReducer";
 import { useServerActions } from "./serverActions";
 import { useStreamScheduler } from "./streamScheduler";
 import { useConnection } from "./connection";
+import type { SidebarChange, SidebarOrder } from "../../../shared/sidebar";
 export { AUTO_RELOAD, HEARTBEAT_MS, PROBE_TIMEOUT_MS } from "./connection";
 export { HIDDEN_FLUSH_MS } from "./streamScheduler";
 export type * from "./types";
@@ -37,6 +38,8 @@ export function useServer() {
   const [commands, setCommands] = useState<CommandInfo[]>([]);
   const [accounts, setAccounts] = useState<string[]>([]);
   const [defaultAccount, setDefaultAccountState] = useState<string | null>(null);
+  // undefined: legacy or mock server. null: ready to import a browser's order.
+  const [sidebarOrder, setSidebarOrder] = useState<SidebarOrder | null>();
   const [hosts, setHosts] = useState<HostInfo[]>([]);
   const [hostConfigs, setHostConfigs] = useState<Record<string, HostConfig>>({});
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
@@ -66,6 +69,7 @@ export function useServer() {
     (msg: Record<string, unknown>) => {
       switch (msg.type) {
         case "init": {
+          setSidebarOrder(msg.sidebarOrder as SidebarOrder | null | undefined);
           const buildId = msg.buildId as string | undefined;
           if (buildId && !import.meta.env.DEV) {
             loaded.current ||= buildId;
@@ -127,6 +131,10 @@ export function useServer() {
           if (typeof msg.voiceEnabled === "boolean") setVoiceEnabled(msg.voiceEnabled);
           break;
 
+        case "sidebar_order":
+          setSidebarOrder(msg.order as SidebarOrder | null);
+          break;
+
         case "default_account":
           setDefaultAccountState((msg.account as string | null) ?? null);
           break;
@@ -183,6 +191,14 @@ export function useServer() {
     import.meta.env.DEV && new URLSearchParams(window.location.search).has("replay");
 
   const connection = useConnection(!useMock && !useReplay, handleServerMessage);
+  const { send } = connection;
+  const updateSidebarOrder = useCallback(
+    (change: SidebarChange) => {
+      if (!send({ type: "update_sidebar_order", change }))
+        setLastError("Sidebar not saved. Reconnect and try again.");
+    },
+    [send],
+  );
   const actions = useServerActions(
     connection,
     handleServerMessage,
@@ -249,6 +265,8 @@ export function useServer() {
 
   return {
     build,
+    sidebarOrder,
+    updateSidebarOrder,
     pendingWork,
     workspaces,
     projects,

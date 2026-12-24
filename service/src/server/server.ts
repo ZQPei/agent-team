@@ -51,6 +51,8 @@ import { HttpHandler } from "./http";
 import { QuotaMonitor } from "./quota";
 import { SystemMonitor } from "./system";
 import { buildWorkspaceVoiceContext } from "./voice";
+import { updateSidebarOrder } from "./sidebar";
+import type { SidebarOrder } from "../../../shared/sidebar";
 
 function stripEventsInnerEvents(events: StreamEvent[]): StreamEvent[] {
   return events.map((e) => {
@@ -85,6 +87,7 @@ export class Server {
   private hostRegistry: HostRegistry;
   private quotaTimer: ReturnType<typeof setInterval> | null = null;
   private defaultAccount: string | null = null;
+  private sidebarOrder: SidebarOrder | null;
   private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private lastAccountSwitchAt = 0;
   private archiveTimer: ReturnType<typeof setInterval> | null = null;
@@ -109,6 +112,7 @@ export class Server {
     if (!fs.existsSync(this.uploadsDir)) fs.mkdirSync(this.uploadsDir, { recursive: true });
     this.config = loadConfig(baseDir);
     const settings = loadSettings(baseDir);
+    this.sidebarOrder = settings.sidebarOrder ?? null;
     this.defaultAccount = settings.defaultAccount ?? null;
     if (this.defaultAccount && !this.config.accounts[this.defaultAccount]) {
       this.defaultAccount = null;
@@ -327,6 +331,7 @@ export class Server {
     this.projects.showAllAwaiting();
     this.sendJson(ws, {
       type: "init",
+      sidebarOrder: this.sidebarOrder,
       buildId: this.http.socketBuild(req),
       workspaces: [...this.workspaces.values()].map((w) => this.listInfo(w)),
       config: {
@@ -586,6 +591,35 @@ export class Server {
           this.persistWorkspace(workspace.id);
         }
         this.broadcastUI({ type: "workspace_seen", workspaceId: workspace.id });
+        return;
+      }
+
+      case "update_sidebar_order": {
+        const groups = new Map<string, string>();
+        for (const w of this.workspaces.values()) {
+          const projectId = w.projectLink?.projectId;
+          groups.set(
+            w.id,
+            projectId && this.projects.get(projectId)
+              ? "project:" + projectId
+              : w.cwd || "(no path)",
+          );
+        }
+        try {
+          const next = updateSidebarOrder(this.sidebarOrder, msg.change, groups);
+          if (next === this.sidebarOrder) {
+            this.sendJson(ws, { type: "sidebar_order", order: next });
+            return;
+          }
+          this.updateSettings({ sidebarOrder: next ?? undefined });
+          this.sidebarOrder = next;
+          this.broadcastUI({ type: "sidebar_order", order: next });
+        } catch {
+          this.sendJson(ws, {
+            type: "error",
+            message: "Could not save sidebar settings. Please retry.",
+          });
+        }
         return;
       }
 

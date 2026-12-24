@@ -4,6 +4,8 @@ export const ICONS = {
   maximize: "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10",
   restore: "M6 2.5V6H2.5M10 2.5V6h3.5M10 13.5V10h3.5M6 13.5V10H2.5",
   pin: "M2.5 3.5h11v9h-11zM10 3.5v9",
+  pushpin: "M9 2l5 5-2.5.5-3 3-1 3-5-5 3-1 3-3zM5 11l-3 3",
+  archive: "M2 2.5h12v3H2zM3 5.5v8h10v-8M6.5 8.5h3",
   close: "M4 4l8 8M12 4l-8 8",
   clear: "M13 8a5 5 0 1 1-1.6-3.7M13 2.8v2.7h-2.7",
   reload: "M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3",

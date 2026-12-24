@@ -553,6 +553,28 @@ describe("the agent popover and board auto-selection in the app", () => {
     expect(page.queryByRole("menu")).toBeNull();
   });
 
+  it("edits only the session title and supports canceling inline", () => {
+    const sock = boot("w1");
+    const edit = () => {
+      fireEvent.click(within(document.body).getByLabelText("Session actions for modules"));
+      fireEvent.click(within(document.body).getByRole("menuitem", { name: "Rename session" }));
+      return within(document.body).getByLabelText<HTMLInputElement>("Session name");
+    };
+    const field = edit();
+    expect(field.value).toBe("modules");
+    fireEvent.change(field, { target: { value: "discard" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    const again = edit();
+    fireEvent.change(again, { target: { value: "  审查  " } });
+    fireEvent.keyDown(again, { key: "Enter" });
+    expect(sock.frames().filter((f) => f.type === "rename_workspace")).toEqual([
+      { type: "rename_workspace", workspaceId: "w1", name: "审查" },
+    ]);
+    act(() => sock.receive({ type: "workspace_updated", workspace: { ...w1, name: "审查" } }));
+    expect(document.querySelector(".panel-title")!.textContent).toBe("审查 — repo");
+    expect(document.querySelector(".task-name-text [title='审查']")).toBeTruthy();
+  });
+
   it("opens and closes from the header chip, and keeps Escape in a dialog to the dialog", () => {
     boot("w1");
     const chip = document.querySelector(".agents-chip")!;

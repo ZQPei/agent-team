@@ -176,7 +176,7 @@ export function FilesPane({
           <span className={`explorer-caret${expanded ? " open" : ""}`} aria-hidden="true">
             ▸
           </span>
-          <span className="sidebar-pane-title">FILES</span>
+          <span className="sidebar-pane-title">Files</span>
           {!changesActive && branchLabel && (
             <span className="sidebar-pane-meta">{branchLabel}</span>
           )}

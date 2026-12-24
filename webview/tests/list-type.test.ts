@@ -49,7 +49,7 @@ describe("the lists' type", () => {
     // Glyphs (+, ×, arrows, dots) and headings are sized for themselves.
     const own = new Set([
       ".ws-group-add",
-      ".task-delete",
+      ".task-more",
       ".bp-back",
       ".bp-name",
       ".bp-name-input",
@@ -81,16 +81,13 @@ describe("the lists' type", () => {
     expect(flexCut).toEqual([]);
   });
 
-  it("shows a session row's time and × on hover, keyboard focus or, on touch, when open", () => {
+  it("keeps session actions visible and reveals project actions on hover or touch", () => {
     const rule = (sel: string, media: string | null = null) =>
       all.find((r) => r.selectors.includes(sel) && r.media === media)!;
-    const shown = rule(".task-item:hover .task-hover");
-    expect(shown.selectors).toContain(".task-hover:focus-within");
-    expect(shown.body).toMatch(/opacity:\s*1/);
-    expect(shown.body).toMatch(/pointer-events:\s*auto/);
-    expect(rule(".task-item.active .task-hover", "@media (hover: none)").body).toMatch(
-      /opacity:\s*1/,
-    );
+    const more = rule(".task-more");
+    expect(more.body).toMatch(/display:\s*inline-flex/);
+    expect(more.body).toMatch(/flex-shrink:\s*0/);
+    expect(rule(".task-more", "@media (max-width: 768px)").body).toMatch(/width:\s*32px/);
     // Project actions (+ and ··· overflow menu) reveal on hover, focus, or active touch group.
     expect(rule(".ws-group-header:hover .ws-group-actions", "@media (hover: hover)").body).toMatch(
       /display:\s*inline-flex/,
@@ -258,9 +255,9 @@ describe("the lists' type", () => {
         .map((r) => /width:\s*(\d+)px/.exec(r.body)?.[1])
         .find(Boolean);
     expect(size(".sidebar-header .icon")).toBe("14");
-    expect(size(".ws-group-add .icon")).toBe(size(".task-delete .icon"));
+    expect(size(".ws-group-add .icon")).toBe(size(".task-more .icon"));
     expect(size(".sidebar-header .icon", PHONE)).toBe("16");
-    expect(size(".ws-group-add .icon", PHONE)).toBe(size(".task-delete .icon", PHONE));
+    expect(size(".ws-group-add .icon", PHONE)).toBe(size(".task-more .icon", PHONE));
   });
 
   it("fits a dialog in a narrow phone", () => {

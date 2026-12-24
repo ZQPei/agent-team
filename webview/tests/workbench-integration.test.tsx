@@ -777,7 +777,7 @@ describe("Phase 1 workbench integration", () => {
     expect(document.querySelector(".sidebar-pane-sash")).not.toBeNull();
   });
 
-  it("keeps the dragged sash position when collapsing Files instead of snapping Files to the bottom", async () => {
+  it("docks collapsed Files at the bottom and restores the split on expand", async () => {
     boot("lead");
     const wsPane = () => document.querySelector(".sidebar-workspaces-pane") as HTMLElement;
     const filesToggle = () => document.querySelector(".sidebar-files-pane .sidebar-pane-toggle")!;
@@ -785,7 +785,7 @@ describe("Phase 1 workbench integration", () => {
 
     // Fresh default: Files is collapsed and docked at bottom (Workspaces fills 100%).
     expect(wsPane().style.flex).toBe("1 1 0px");
-    expect(sash()).not.toBeNull();
+    expect(sash()).toBeNull();
 
     // Expand Files, move the sash up via keyboard (filesRatio 0.45 -> 0.55).
     fireEvent.click(filesToggle());
@@ -794,12 +794,10 @@ describe("Phase 1 workbench integration", () => {
     fireEvent.keyDown(sash()!, { key: "ArrowUp" });
     expect(sash()!.getAttribute("aria-valuenow")).toBe("55");
 
-    // Collapse Files: Workspaces keeps the 45% split height and sash stays right there.
     fireEvent.click(filesToggle());
     expect(filesToggle().getAttribute("aria-expanded")).toBe("false");
-    expect(sash()).not.toBeNull();
-    expect(sash()!.getAttribute("aria-valuenow")).toBe("55");
-    expect(wsPane().style.flex).toMatch(/^0 0 calc\(.*0\.45/);
+    expect(sash()).toBeNull();
+    expect(wsPane().style.flex).toBe("1 1 0px");
 
     // Re-expanding Files keeps the exact same 55% ratio without jumping.
     fireEvent.click(filesToggle());
@@ -809,16 +807,11 @@ describe("Phase 1 workbench integration", () => {
       "550 1 0px",
     );
 
-    // Double-clicking the sash while Files is collapsed docks Files cleanly to the bottom,
-    // while preserving the saved split ratio for the next expand.
-    fireEvent.click(filesToggle());
     fireEvent.doubleClick(sash()!);
-    expect(wsPane().style.flex).toBe("1 1 0px");
-    fireEvent.click(filesToggle());
-    expect(sash()!.getAttribute("aria-valuenow")).toBe("55");
+    expect(sash()!.getAttribute("aria-valuenow")).toBe("45");
   });
 
-  it("mobile: preserves sash position on Files collapse, enters/resets Diff-Focus from header shortcut, and keeps drawer open on Back", async () => {
+  it("mobile: docks Files on collapse, enters/resets Diff-Focus from header shortcut, and keeps drawer open on Back", async () => {
     vi.stubGlobal("innerWidth", 402);
     vi.stubGlobal("innerHeight", 874);
     boot("lead");
@@ -830,7 +823,7 @@ describe("Phase 1 workbench integration", () => {
     const filesRailBtn = () =>
       document.querySelector(".header-rail .rail-btn:not(.rail-page)") as HTMLButtonElement;
 
-    // 1) Mobile sash is present and collapsing Files keeps the split position instead of snapping to bottom.
+    // Mobile also docks Files at the bottom when collapsed.
     fireEvent.click(document.querySelector(".mobile-menu-btn")!);
     fireEvent.click(filesToggle());
     await act(() => vi.dynamicImportSettled());
@@ -838,7 +831,7 @@ describe("Phase 1 workbench integration", () => {
     fireEvent.keyDown(sash()!, { key: "ArrowUp" }); // 0.45 -> 0.50
     fireEvent.click(filesToggle());
     expect(filesToggle().getAttribute("aria-expanded")).toBe("false");
-    expect(wsPane().style.flex).toMatch(/^0 0 calc\(.*0\.5/);
+    expect(wsPane().style.flex).toBe("1 1 0px");
     // Close drawer before testing header Diff-Focus shortcut.
     fireEvent.click(document.querySelector(".sidebar-overlay")!);
     expect(document.querySelector(".sidebar")!.classList.contains("sidebar-open")).toBe(false);
@@ -872,7 +865,7 @@ describe("Phase 1 workbench integration", () => {
     expect(document.querySelector(".sidebar")!.classList.contains("sidebar-open")).toBe(false);
     expect(wsToggle().getAttribute("aria-expanded")).toBe("true");
     expect(filesToggle().getAttribute("aria-expanded")).toBe("false");
-    expect(wsPane().style.flex).toMatch(/^0 0 calc\(.*0\.5/);
+    expect(wsPane().style.flex).toBe("1 1 0px");
     expect(filesRailBtn().getAttribute("aria-pressed")).toBe("false");
   });
 

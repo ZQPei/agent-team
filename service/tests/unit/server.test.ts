@@ -14,9 +14,11 @@ import type { Message, WorkspaceState } from "../../src/workspace/workspace";
 import {
   closeHistory,
   loadAll,
+  loadSettings,
   saveIndex,
   saveWorkspace,
 } from "../../src/workspace/state";
+import { updateSidebarOrder } from "../../src/server/sidebar";
 
 const ROOT = path.resolve(__dirname, "../../..");
 // node with tsx's loader (its "." export), not the tsx CLI: a SIGKILL to the
@@ -500,6 +502,56 @@ describe("server websocket", () => {
       agentNumber: 2,
     });
     ws.close();
+  });
+
+  it("imports one sidebar, persists changes and syncs both directions across sockets", async () => {
+    const desk = await connect();
+    const phone = await connect();
+    const send = (ws: WebSocket, change: unknown) =>
+      ws.send(JSON.stringify({ type: "update_sidebar_order", change }));
+    const initial = await desk.next("init");
+    expect(initial.sidebarOrder).toBeNull();
+    const workspace = (initial.workspaces as WorkspaceState[]).find((w) => w.id === "ws-h")!;
+    const group = workspace.projectLink
+      ? "project:" + workspace.projectLink.projectId
+      : workspace.cwd;
+    expect((await phone.next("init")).sidebarOrder).toBeNull();
+    const order = { pinned: ["ws-h"], projects: [group], sessions: { [group]: ["ws-h"] } };
+    send(desk.ws, { kind: "import", order: { ...order, pinned: ["ws-h", "ws-h", "deleted"] } });
+    for (const client of [phone, desk])
+      expect((await client.next("sidebar_order")).order).toEqual(order);
+    send(phone.ws, { kind: "import", order: { ...order, pinned: [] } });
+    expect((await phone.next("sidebar_order")).order).toEqual(order);
+    send(phone.ws, { kind: "pin", id: "ws-h", pinned: false });
+    for (const client of [phone, desk])
+      expect((await client.next("sidebar_order")).order).toEqual({ ...order, pinned: [] });
+    send(desk.ws, { kind: "reorder", scope: "projects", ids: [] });
+    const final = { ...order, pinned: [], projects: [] };
+    expect((await phone.next("sidebar_order")).order).toEqual(final);
+    send(phone.ws, { kind: "pin", id: "unknown", pinned: true });
+    expect((await phone.next("error")).message).toMatch(/sidebar/);
+    expect(loadSettings(base).sidebarOrder).toEqual(final);
+    const later = await connect();
+    expect((await later.next("init")).sidebarOrder).toEqual(final);
+    for (const client of [desk, phone, later]) client.ws.close();
+  });
+
+  it("keeps concurrent pin changes on a stale reorder and validates group membership", () => {
+    const groups = new Map([
+      ["a", "p"],
+      ["b", "p"],
+      ["c", "q"],
+    ]);
+    const initial = { pinned: ["c", "a", "b"], projects: ["q", "p"], sessions: {} };
+    const moved = updateSidebarOrder(
+      initial,
+      { kind: "reorder", scope: "pinned", ids: ["b", "removed", "a"] },
+      groups,
+    );
+    expect(moved?.pinned).toEqual(["c", "b", "a"]);
+    expect(
+      updateSidebarOrder(moved, { kind: "reorder", scope: "p", ids: ["b", "c", "a", "b"] }, groups),
+    ).toEqual({ ...moved, sessions: { p: ["b", "a"] } });
   });
 
   it("saves session settings, broadcasts them, and promotes a replacement Main Agent", async () => {

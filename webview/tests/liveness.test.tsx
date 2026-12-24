@@ -71,6 +71,29 @@ describe("connection liveness", () => {
     vi.useRealTimers();
   });
 
+  it.each(["replay-demo", "replay-demo-archived"])(
+    "closes both demo rows locally from %s while replaying",
+    async (id) => {
+      const { result, ws } = connected();
+      ws.receive({ ...init, workspaces: [W, { ...W, id: "real-archive", archivedAt: 42 }] });
+      const ids = () => result.current.workspaces.map((w) => w.id);
+      await act(async () => {
+        await result.current.startReplayDemo();
+      });
+      expect(ids()).toEqual(["w", "real-archive", "replay-demo", "replay-demo-archived"]);
+      act(() => {
+        result.current.deleteWorkspace(id);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(ids()).toEqual(["w", "real-archive"]);
+      expect(
+        ws.frames().filter((f) => f.type === "delete_workspace" || f.type === "purge_archived"),
+      ).toEqual([]);
+    },
+  );
+
   it("uses the embedded ID and still applies init while work is pending", () => {
     vi.stubEnv("DEV", false);
     const meta = document.createElement("meta");
