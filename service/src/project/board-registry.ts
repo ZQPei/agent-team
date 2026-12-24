@@ -12,6 +12,7 @@ export class BoardRegistry {
   constructor(
     private store: Pick<ProjectStore, "get" | "list" | "objectivesDir" | "issuesDir">,
     private host: Pick<ProjectHost, "broadcast">,
+    private onChange?: (id: string) => void,
   ) {}
 
   close(): void {
@@ -122,6 +123,7 @@ export class BoardRegistry {
     const project = this.store.get(id);
     if (!project) return;
     const objectives = this.board(id).list();
+    this.onChange?.(id);
     try {
       this.host.broadcast({ type: "project_updated", project: { ...project, objectives } });
     } catch (e) {

@@ -543,6 +543,7 @@ export class Server {
         const workspace = this.workspaces.get(msg.workspaceId as string);
         const agentId = msg.agentId as string | undefined;
         if (!workspace) return;
+        this.stopAutoLead(workspace);
         void (agentId ? workspace.interruptAgent(agentId) : workspace.interruptAll()).catch(
           (e: unknown) =>
             this.sendJson(ws, {
@@ -603,6 +604,12 @@ export class Server {
         }
         return;
       }
+
+      case "set_auto_lead":
+        this.projectAction(ws, () =>
+          this.projects.setAutoLead(msg.projectId as string, msg.enabled as boolean),
+        );
+        return;
 
       case "archive_project":
         this.projectAction(ws, () =>
@@ -1030,9 +1037,19 @@ export class Server {
     this.persistWorkspace(workspaceId);
   }
 
+  private stopAutoLead(workspace: Workspace): void {
+    if (
+      workspace.projectLink?.role === "lead" &&
+      this.projects.get(workspace.projectLink.projectId)?.autoLead
+    ) {
+      this.projects.setAutoLead(workspace.projectLink.projectId, false);
+    }
+  }
+
   private abortAgent(workspaceId: string, agentId?: string): void {
     const workspace = this.workspaces.get(workspaceId);
     if (!workspace) return;
+    this.stopAutoLead(workspace);
     if (agentId) {
       workspace.abortAgent(agentId);
     } else {

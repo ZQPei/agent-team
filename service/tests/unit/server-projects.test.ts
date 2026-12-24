@@ -920,6 +920,28 @@ describe("server restart with projects", () => {
     fs.rmSync(base, { recursive: true, force: true });
   });
 
+  it("broadcasts per-project Auto Lead changes and rejects invalid values", async () => {
+    const { base, web } = seed();
+    const { frames, send, stop } = await start(base, web);
+    try {
+      send({ type: "set_auto_lead", projectId: "proj-1", enabled: "true" });
+      await until(() => frames.some((f) => f.type === "error"), "invalid toggle");
+      for (const enabled of [true, false]) {
+        send({ type: "set_auto_lead", projectId: "proj-1", enabled });
+        await until(
+          () =>
+            frames.some(
+              (f) => f.type === "project_updated" && (f.project as Project).autoLead === enabled,
+            ),
+          "toggle",
+        );
+      }
+    } finally {
+      stop();
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it("archives a lead only with its project, which a session opened again brings back", async () => {
     const { base, web } = seed();
     const log = vi.spyOn(console, "log").mockImplementation(() => {});

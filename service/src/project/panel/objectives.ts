@@ -12,7 +12,12 @@ import {
 } from "../objectives";
 // The board's tools, the lead's and its workers' alike. A worker passes its
 // session: an objective it creates names it, a task it takes up is its.
-export function boardTools(api: PanelApi, id: string, sessionId?: string): PanelTool[] {
+export function boardTools(
+  api: PanelApi,
+  id: string,
+  sessionId?: string,
+  auto = false,
+): PanelTool[] {
   return [
     {
       name: "list_objectives",
@@ -46,7 +51,14 @@ export function boardTools(api: PanelApi, id: string, sessionId?: string): Panel
         id: z.string().describe("area/name"),
         title: z.string().optional(),
         goal: z.string().optional().describe("A sentence or two"),
-        status: z.enum(OBJECTIVE_STATUSES).optional().describe("Done work is deleted instead"),
+        status: z
+          .enum(OBJECTIVE_STATUSES)
+          .optional()
+          .describe(
+            auto
+              ? "For done include final acceptance evidence in context"
+              : "Done work is deleted instead",
+          ),
         priority: z.enum(PRIORITIES).optional(),
         reason: z
           .string()
@@ -95,8 +107,9 @@ export function boardTools(api: PanelApi, id: string, sessionId?: string): Panel
     },
     {
       name: "update_item",
-      description:
-        'Change a task (text, state) or a decision (text, outcome; "" reopens), or remove one that no longer matters.',
+      description: auto
+        ? "Update an item or settle a decision. For a relayed, completed worker reply without finish_task, submit doing to review. Accept review to done separately after verification."
+        : 'Change a task (text, state) or a decision (text, outcome; "" reopens), or remove one that no longer matters.',
       shape: {
         objective_id: z.string(),
         item_id: z.string().describe("t1… or d1…"),

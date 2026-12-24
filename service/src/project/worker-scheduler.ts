@@ -159,7 +159,11 @@ export class WorkerScheduler {
       if (!fromLead(input, lead) || answered) continue;
       const last = replies[replies.length - 1];
       const failed = last?.status === "error";
-      if (since || stopped === "user" || (input.id === task?.id && !stopped && !failed)) {
+      if (
+        since ||
+        stopped === "user" ||
+        (!project.autoLead && input.id === task?.id && !stopped && !failed)
+      ) {
         w.markAnswered(got.id);
         this.host.persistWorkspace(w);
         continue;
@@ -187,6 +191,9 @@ export class WorkerScheduler {
             : "its turn ended";
       const body = [
         `No report on your message "${oneLine(input.content, 80)}" (${how}).`,
+        project.autoLead && text && !failed && !stopped
+          ? "Inspect the reply and artifacts. If work was delivered but finish_task was unavailable, submit it with update_item state review before independently verifying it. Do not retry only for reporting."
+          : "",
         text ? `Its last reply:\n\n${text.length > 1500 ? `…${text.slice(-1500)}` : text}` : "",
       ]
         .filter(Boolean)

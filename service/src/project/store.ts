@@ -16,6 +16,7 @@ export interface Project {
   name: string;
   root: string;
   leadWorkspaceId: string | null;
+  autoLead?: boolean;
   createdAt: number;
   // Filed away with its sessions: the sidebar keeps it apart, the lead is
   // still there to ask.
@@ -37,6 +38,7 @@ export class ProjectStore {
         if (p.id !== id || typeof p.root !== "string" || typeof p.name !== "string") {
           throw new Error("Invalid project metadata");
         }
+        if (p.autoLead !== true || p.archivedAt) delete p.autoLead;
         this.projects.set(p.id, p);
       } catch (e) {
         console.error(`[projects] ${file} unreadable; the project is skipped`, e);

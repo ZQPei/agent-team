@@ -24,7 +24,7 @@ const AGES_COUNTED = 40;
 
 export class ObjectiveFormat {
   constructor(
-    private host: Pick<ProjectHost, "workspace" | "loadWorkspace">,
+    private host: Pick<ProjectHost, "workspace" | "workspaces" | "loadWorkspace">,
     private store: Pick<ProjectStore, "get" | "notesDir">,
     private registry: Pick<
       BoardRegistry,
@@ -63,23 +63,33 @@ export class ObjectiveFormat {
     const out = [
       `# ${project.name}`,
       `Repository: ${project.root}`,
+      `Auto Lead: ${project.autoLead ? "on" : "off"}`,
       `Notes: ${this.store.notesDir(projectId)}`,
       "",
       "## Worktrees",
     ];
     const sessions = this.sessions.workers(projectId);
+    const otherDirs = new Set(
+      [...this.host.workspaces()]
+        .filter((w) => !w.isArchived && w.projectLink && w.projectLink.projectId !== projectId)
+        .map((w) => w.cwd),
+    );
     for (const wt of await gitWorktrees(project.root)) {
       const git = await gitStatus(wt);
       // Which live sessions work there: a worktree no one uses can be reused.
       const users = this.sessions.members(projectId).filter((w) => !w.isArchived && w.cwd === wt);
-      const use = users.length
+      const localUse = users.length
         ? `in use by ${users
             .map(
               (w) =>
                 `${w.id} (${sessionState(w)}${w.projectLink?.unreported ? ", the user's own: not yours to reuse" : ""})`,
             )
             .join(", ")}`
-        : "free";
+        : "";
+      const use =
+        [localUse, otherDirs.has(wt) ? "in use by another project" : ""]
+          .filter(Boolean)
+          .join(", ") || "free";
       out.push(
         git
           ? `- ${wt} — ${git.branch ?? "detached"}, ${git.dirty} uncommitted, ahead ${git.ahead}, behind ${git.behind}; ${use}`

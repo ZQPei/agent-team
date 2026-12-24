@@ -10,7 +10,7 @@ import { DirWatcher, filesSignature } from "./watch";
 // What the user decides in passing is recorded here too: what is put off
 // (status "later"), what is not done at all ("dropped": its title and the
 // reason only, so it is not proposed again), priorities, and which
-// objectives need which first. A done objective is deleted.
+// objectives need which first. Auto Lead retains verified objectives as done.
 
 export const OBJECTIVE_STATUSES = ["active", "later", "done", "dropped"] as const;
 export const PRIORITIES = ["high", "normal", "low"] as const;

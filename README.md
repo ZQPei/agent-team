@@ -21,6 +21,21 @@ them.
   specific project. The lead can also start workers on request. Files, Git
   branches and staged changes are shared in the same checkout. Use separate
   worktrees for concurrent edits.
+- **Auto Lead** is off by default. Enable it in a project's **Board →
+  Objectives** to let the lead work on all current and future active goals.
+  The switch is saved per project and applies even when the browser is closed.
+  Use **New Objective** to draft a goal. Use `later` for plans that should wait.
+  The lead decomposes goals, assigns up to three tasks at a time to isolated
+  workers and checks evidence before accepting each report. Corrections go
+  back to the same worker up to twice. If a worker cannot call `finish_task`,
+  the panel relays its reply. The lead can submit the result for review once
+  the worker is idle and must still verify it separately. A user stop or takeover
+  prevents this fallback. Completed goals retain their verification
+  summary. Missing dependencies and unresolved decisions block dispatch.
+  Check the lead chat for questions and answer there. After one reminder with
+  no board progress the scheduler waits for a change. Switching off stops new
+  assignments and leaves already assigned work running. Stop individual workers
+  in their sessions if needed. Archiving a project turns automation off.
 - **Agent names** — agents in the lead session display `[Lead]`. Worker
   sessions are numbered from `[Worker-0]` within each project, including
   manually created sessions. Default names combine the model code and a
@@ -34,7 +49,7 @@ them.
   in its own session, what is yours to decide; the sidebar marks it
   "your turn". When the task is done it reports to the lead with
   `finish_task`; `report_progress` is only for news that changes the lead's
-  plans. The lead steps back: it does not relay, chase or poll.
+  plans. In manual mode the lead steps back after assigning work.
 - **Isolated workers** — for one self-contained task the lead can start a
   worker that sees its own task and nothing else of the project: only
   `report_progress`, `finish_task` and `current_task`, no board, notes,

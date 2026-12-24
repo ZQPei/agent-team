@@ -26,6 +26,7 @@ import { sessionState } from "./session-format";
 import { ProjectSessions } from "./project-sessions";
 import { HistoryTools } from "./history-tools";
 import { BoardRegistry } from "./board-registry";
+import { AutoLead, MAX_DOING, readyObjectives, doingCount, userTookOver } from "./auto-lead";
 import { WorkerScheduler } from "./worker-scheduler";
 import { WorkerReports } from "./worker-reports";
 import { ObjectiveFormat } from "./objective-format";
@@ -55,6 +56,8 @@ export class ProjectManager {
   private registry: BoardRegistry;
   private history: HistoryTools;
   private scheduler: WorkerScheduler;
+  private auto: AutoLead;
+  private stopping = new Set<string>();
   private reports: WorkerReports;
   private format: ObjectiveFormat;
   private objectives: ObjectiveService;
@@ -66,12 +69,16 @@ export class ProjectManager {
     this.store = new ProjectStore(baseDir);
 
     this.sessions = new ProjectSessions(host, this.store);
-    this.registry = new BoardRegistry(this.store, host);
+    this.registry = new BoardRegistry(this.store, host, (id) => this.auto.schedule(id));
+    this.auto = new AutoLead(this.store, this.registry, this.sessions);
     this.history = new HistoryTools(host, this.store, this.sessions);
     this.scheduler = new WorkerScheduler(host, this.store, this.sessions);
     this.format = new ObjectiveFormat(host, this.store, this.registry, this.sessions);
-    this.objectives = new ObjectiveService(this.registry, this.sessions, (pid, sid) =>
-      this.stamp(pid, sid),
+    this.objectives = new ObjectiveService(
+      this.registry,
+      this.sessions,
+      (pid, sid) => this.stamp(pid, sid),
+      (pid) => this.store.get(pid)?.autoLead === true,
     );
     this.reports = new WorkerReports(host, this.sessions, this.registry, this.objectives);
   }
@@ -87,6 +94,7 @@ export class ProjectManager {
   }
 
   close(): void {
+    this.auto.close();
     this.scheduler.close();
     this.registry.close();
   }
@@ -101,6 +109,13 @@ export class ProjectManager {
 
   workerIdle(w: Workspace): void {
     this.scheduler.workerIdle(w);
+    const link = w.projectLink;
+    if (link?.role === "lead") {
+      if (w.isIdle) this.stopping.delete(link.projectId);
+      this.auto.schedule(link.projectId);
+    } else if (link?.role === "worker" && !link.unreported) {
+      this.auto.schedule(link.projectId, 20_000);
+    }
   }
 
   awaitsUser(w: Workspace): boolean {
@@ -121,6 +136,9 @@ export class ProjectManager {
 
   recheckWorkers(): void {
     this.scheduler.recheckWorkers();
+    for (const p of this.store.list()) {
+      if (p.autoLead) this.auto.schedule(p.id);
+    }
   }
 
   private enabledModels(): string[] {
@@ -276,6 +294,7 @@ export class ProjectManager {
     if (archived && busy.length) {
       throw new Error(`Still busy: ${busy.map((w) => `"${w.name}"`).join(", ")}; stop them first`);
     }
+    if (archived && project.autoLead) this.setAutoLead(id, false);
     project.archivedAt = archived ? Date.now() : null;
     this.store.save(project);
     const lead = this.sessions.leadOf(id);
@@ -326,11 +345,37 @@ export class ProjectManager {
       this.host.saveWorkspaceNow(lead);
       this.host.workspaceChanged(lead);
     }
-    // The tools' instructions carry the name.
+    this.refreshTools(id);
+    this.registry.changed(id);
+  }
+
+  private refreshTools(id: string): void {
     for (const w of this.sessions.members(id)) {
       const tools = this.toolsFor(w);
       for (const a of w.agents.values()) a.session.setPanelTools?.(tools);
     }
+  }
+
+  setAutoLead(id: string, enabled: boolean): void {
+    const p = this.require(id);
+    if (typeof enabled !== "boolean") throw new Error("Auto Lead needs a boolean");
+    if (!!p.autoLead === enabled) return;
+    const lead = this.sessions.leadOf(id);
+    if (enabled && (!lead?.agents.size || lead.isArchived || p.archivedAt)) {
+      throw new Error("Restore the project and its lead agent first");
+    }
+    const before = p.autoLead;
+    p.autoLead = enabled;
+    try {
+      this.store.save(p);
+    } catch (e) {
+      p.autoLead = before;
+      throw e;
+    }
+    this.auto.reset(id);
+    if (!enabled && lead && !lead.isIdle) this.stopping.add(id);
+    else this.stopping.delete(id);
+    this.refreshTools(id);
     this.registry.changed(id);
   }
 
@@ -376,6 +421,8 @@ export class ProjectManager {
   }
 
   private removeProject(id: string): void {
+    this.auto.reset(id);
+    this.stopping.delete(id);
     this.registry.dispose(id);
     this.store.remove(id);
   }
@@ -423,16 +470,52 @@ export class ProjectManager {
       workspace.dropLeadRetries();
     }
     if (!link || !project) return null;
-    return link.role === "lead"
-      ? leadToolset(this.api, project, this.store.notesDir(project.id), this.workerModels())
-      : workerToolset(
-          this.api,
-          workspace.id,
-          project,
-          this.store.notesDir(project.id),
-          link.isolated === true,
-          link.unreported === true,
-        );
+    if (link.role === "lead") {
+      // A CLI bridge may hold callbacks from before the switch until its
+      // current turn ends. Codex looks up the current tool on each call.
+      const auto = !!project.autoLead;
+      const tools = leadToolset(
+        this.api,
+        project,
+        this.store.notesDir(project.id),
+        this.workerModels(),
+      );
+      for (const tool of tools.tools) {
+        if (
+          ![
+            "start_session",
+            "message_session",
+            "message_project",
+            "stop_session",
+            "archive_session",
+            "delete_objective",
+            "update_item",
+            "write_objective",
+            "add_items",
+          ].includes(tool.name)
+        )
+          continue;
+        const handle = tool.handler;
+        tool.handler = async (args) => {
+          if (auto !== !!project.autoLead || this.stopping.has(project.id)) {
+            throw new Error("Auto Lead mode changed. End this turn and wait for the user.");
+          }
+          if (auto && tool.name === "message_project")
+            throw new Error("Auto Lead is limited to this project");
+          return handle(args);
+        };
+      }
+      return tools;
+    }
+    const worker = workerToolset(
+      this.api,
+      workspace.id,
+      project,
+      this.store.notesDir(project.id),
+      link.isolated === true,
+      link.unreported === true,
+    );
+    return worker;
   }
 
   // The user switches whether a worker session reports to the lead. One
@@ -500,11 +583,18 @@ export class ProjectManager {
       throw new Error(`No task ${a.taskId} in ${objective!.id}`);
     }
 
+    if (project.autoLead) {
+      if (!objective || !a.taskId) throw new Error("Auto Lead requires objective_id and task_id");
+      this.checkDispatch(projectId, objective.id);
+      const task = objective.tasks.find((t) => t.id === a.taskId)!;
+      if (task.state !== "todo" || task.session)
+        throw new Error("Task already assigned or not todo. Use message_session for rework.");
+    }
     const effort = a.effort ?? (model === defaults.model ? defaults.effort : undefined);
     const preset = agentIdentity(findModelOption(model)!.backend);
     const w = this.host.createWorkspace(a.title, cwd, {
       ...this.workerLink(projectId),
-      ...(a.isolated && { isolated: true }),
+      ...((a.isolated || project.autoLead) && { isolated: true }),
     });
     try {
       this.host.addAgent(w, preset.name, model, preset.avatar, preset.color, effort);
@@ -529,6 +619,37 @@ export class ProjectManager {
     return delay === 0
       ? started
       : `${started} Its task goes out in ${Math.ceil(delay / 1000)} s: starts are spaced out.`;
+  }
+
+  private checkDispatch(pid: string, oid: string, retry = false): void {
+    const board = this.registry.objectives(pid);
+    if (!readyObjectives(board).some((o) => o.id === oid))
+      throw new Error("Objective must be active with resolved decisions and dependencies");
+    if (!retry && doingCount(board) >= MAX_DOING)
+      throw new Error("Worker limit reached. Wait for a report.");
+  }
+
+  private prepareRetry(pid: string, w: Workspace): void {
+    this.requireWorkerHistory(w);
+    if (w.isArchived || !w.isQuiet || userTookOver(w))
+      throw new Error("Worker unavailable or under user control");
+    const assigned = this.registry
+      .objectivesOf(pid, w.id)
+      .flatMap((o) =>
+        o.tasks
+          .filter((t) => t.session === w.id && (t.state === "doing" || t.state === "review"))
+          .map((t) => ({ o, t })),
+      );
+    if (assigned.length !== 1) throw new Error("Expected one assigned task in doing or review");
+    const [{ o, t }] = assigned;
+    this.checkDispatch(pid, o.id, t.state === "doing");
+    if (w.getMessages().filter((m) => m.from?.role === "lead").length >= 3)
+      throw new Error("Retry limit reached. Record a decision and ask the user.");
+    if (t.state === "review")
+      this.objectives.saveObjective(pid, {
+        ...o,
+        tasks: o.tasks.map((task) => (task.id === t.id ? { ...task, state: "doing" } : task)),
+      });
   }
 
   private listProjects(projectId: string): string {
@@ -582,6 +703,7 @@ export class ProjectManager {
     queryHistory: (pid, query, project) => this.history.queryHistory(pid, query, project),
     messageSession: (pid, sid, text) => {
       const w = this.sessions.managed(pid, sid);
+      if (this.require(pid).autoLead) this.prepareRetry(pid, w);
       const delay = this.scheduler.spaceStart(w);
       const outcome = this.sessions.deliver(w, text, ...this.sessions.fromLead(pid, text));
       if (delay > 0) {
@@ -637,7 +759,10 @@ export class ProjectManager {
       return this.objectives.updateItem(pid, oid, itemId, patch, sid);
     },
     deleteObjective: (pid, id) => {
-      this.require(pid);
+      if (this.require(pid).autoLead)
+        throw new Error(
+          "Auto Lead retains objectives. Verify all tasks and write_objective status done with acceptance evidence.",
+        );
       const said = this.format.describeObjective(pid, id, () => "", false);
       return this.objectives.deleteObjective(pid, id, said);
     },

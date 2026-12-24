@@ -1,3 +1,4 @@
+import { hasRelayedAnswer, readyObjectives } from "./auto-lead";
 import {
   LIMITS,
   checkId,
@@ -18,8 +19,9 @@ export class ObjectiveService {
       BoardRegistry,
       "board" | "objective" | "objectives" | "changed" | "changingIssues"
     >,
-    private sessions: Pick<ProjectSessions, "checkReporting">,
+    private sessions: Pick<ProjectSessions, "checkReporting" | "managed" | "leadOf">,
     private stamp: (projectId: string, sessionId?: string) => Promise<Stamp>,
+    private automatic: (projectId: string) => boolean = () => false,
   ) {}
 
   // Applies `change` to every objective on the board `match` picks, each
@@ -55,7 +57,7 @@ export class ObjectiveService {
   }
 
   // A worker's new objective names its session, as start_session's would.
-  // Done is not a status to write: a done objective is deleted. Dropped
+  // Manual projects delete finished objectives. Auto Lead retains them. Dropped
   // shrinks it to its title and the reason.
   async writeObjective(
     projectId: string,
@@ -64,7 +66,10 @@ export class ObjectiveService {
   ): Promise<string> {
     const sessionId = worker?.id;
     checkId(patch.id);
-    if (patch.status === "done") {
+    const auto = this.automatic(projectId);
+    if (auto && worker && patch.status === "done")
+      throw new Error("Only the lead accepts work. Use finish_task.");
+    if (patch.status === "done" && !auto) {
       throw new Error(
         sessionId
           ? "An objective whose work is done is deleted, by the lead: report your part with finish_task"
@@ -84,6 +89,26 @@ export class ObjectiveService {
         : undefined;
     const board = this.registry.board(projectId);
     const current = board.get(patch.id);
+    if (auto !== this.automatic(projectId))
+      throw new Error("Project mode changed. Read the board again.");
+    if (auto && patch.status === "done") {
+      if (
+        !current ||
+        !readyObjectives(this.registry.objectives(projectId)).some((o) => o.id === current.id) ||
+        !current.tasks.some((t) => t.state === "done") ||
+        current.tasks.some((t) => t.state !== "done" && t.state !== "dropped")
+      ) {
+        throw new Error(
+          "Accept all tasks and resolve decisions and dependencies before completion",
+        );
+      }
+      if (!patch.context?.trim()) throw new Error("Include final verification evidence in context");
+      if (
+        (patch.goal !== undefined && patch.goal !== current.goal) ||
+        patch.dependsOn !== undefined
+      )
+        throw new Error("Do not change the goal or dependencies at acceptance");
+    }
     if (current?.archived) {
       throw new Error(`${patch.id} is in the archive: read-only`);
     }
@@ -174,6 +199,32 @@ export class ObjectiveService {
     sessionId?: string,
   ): string {
     const o = this.registry.objective(projectId, oid);
+    if (this.automatic(projectId)) {
+      const task = o.tasks.find((t) => t.id === itemId);
+      if (task && (patch.remove || (patch.state && patch.state !== task.state))) {
+        const accept = task.state === "review" && patch.state === "done";
+        const submit = task.state === "doing" && patch.state === "review";
+        if (sessionId || patch.remove || !task.session || (!accept && !submit)) {
+          throw new Error(
+            "Use start_session to assign, finish_task to submit, message_session for rework. Only the lead can accept a review.",
+          );
+        }
+        if (submit) {
+          const lead = this.sessions.leadOf(projectId);
+          const worker = this.sessions.managed(projectId, task.session);
+          if (!lead || !hasRelayedAnswer(worker, lead.id)) {
+            throw new Error("Review requires a settled worker reply relayed to this lead.");
+          }
+          if (
+            !readyObjectives(this.registry.objectives(projectId)).some((item) => item.id === oid)
+          ) {
+            throw new Error(
+              "Resolve open decisions and dependencies before submitting for review.",
+            );
+          }
+        }
+      }
+    }
     // Clearing out what a dropped one still holds is fine; adding to it not.
     if (o.status === "dropped" && !patch.remove) {
       throw new Error(`${o.id} is dropped: make it active first`);
