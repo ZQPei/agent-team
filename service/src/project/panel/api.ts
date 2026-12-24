@@ -1,3 +1,4 @@
+import type { CursorPermission } from "../../../../shared/cursor-permission";
 import type { z } from "zod";
 import type { EntryKind } from "../../workspace/history-index";
 import type { ObjectiveStatus, Priority, TaskState } from "../objectives";
@@ -20,6 +21,7 @@ export interface PanelTool {
 }
 
 export interface PanelToolset {
+  cursorPermission?: CursorPermission;
   instructions: string;
   tools: PanelTool[];
 }

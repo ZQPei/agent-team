@@ -1,3 +1,4 @@
+import { CursorAcp } from "./cursor-acp";
 import { createHash } from "crypto";
 import { EventEmitter } from "events";
 import * as http from "http";
@@ -114,6 +115,14 @@ export class CursorSession extends EventEmitter {
   static sdk: CursorSdk | null = null;
 
   private agent: SDKAgent | null = null;
+  private readonly acp = new CursorAcp(() => this.emit("cursorApprovals"));
+  get cursorApprovals() {
+    return this.acp.approvals.list;
+  }
+  answerCursorApproval(id: string, allow: boolean) {
+    return this.acp.approvals.answer(id, allow);
+  }
+  private cli: AbortController | null = null;
   private run: Run | null = null;
   private busy = false;
   // The send whose updates and end still count; abort() clears it, and a
@@ -206,6 +215,7 @@ export class CursorSession extends EventEmitter {
       return;
     }
     this.closePending = true;
+    this.cli?.abort();
     if (this.run) void this.run.cancel().catch(() => {});
   }
 
@@ -214,6 +224,7 @@ export class CursorSession extends EventEmitter {
   interrupt(): Promise<boolean> {
     if (!this.busy || !this.turn) return Promise.resolve(false);
     this.interruptRequested = true;
+    this.cli?.abort();
     if (this.run) void this.run.cancel().catch(() => {});
     return Promise.resolve(true);
   }
@@ -232,6 +243,7 @@ export class CursorSession extends EventEmitter {
   // close() leaves its disposal's promises unobserved: one that rejected
   // would be an unhandled rejection, which ends the server.
   private closeAgent(): void {
+    this.acp.close();
     const agent = this.agent;
     this.agent = null;
     void agent?.[Symbol.asyncDispose]().catch(() => {});
@@ -298,6 +310,41 @@ export class CursorSession extends EventEmitter {
     const startTime = Date.now();
     let terminal: StreamEvent | null = null;
     try {
+      const executable = process.env.AGENT_TEAM_CURSOR_EXECUTABLE;
+      if (executable && !CursorSession.sdk) {
+        this.cli = new AbortController();
+        const instructions = this.panelTools?.instructions;
+        const signature = instructions && hash("acp:" + instructions);
+        const fresh = instructions && signature !== this.config.panelInstructions;
+        terminal = await this.acp.run({
+          migrated: !!this.config.cursorAcp,
+          providerEnv: this.config.providerEnv,
+          executable,
+          cwd: this.config.cwd,
+          model: this.config.model ?? "cursor/auto",
+          effort: this.effectiveEffort ?? undefined,
+          signal: this.cli.signal,
+          tools: this.panelTools,
+          sessionId: this.sessionId,
+          message: fresh
+            ? `<panel_instructions>\nUse the panel MCP tools directly. Previous shell-based panel commands no longer apply.\n${instructions}\n</panel_instructions>\n\n${message}`
+            : message,
+          emit: (event) => {
+            if (live()) this.emit("event", event);
+          },
+          onSession: (id) => {
+            if (live()) {
+              this.sessionId = id;
+              this.config.cursorAcp = true;
+            }
+          },
+          usage: this.usage,
+        });
+        if (terminal.kind === "result" && !terminal.interrupted)
+          this.config.panelInstructions = signature;
+        return;
+      }
+      if (this.config.cursorAcp) throw new Error("Cursor ACP executable is missing");
       const agent = await this.getAgent();
       if (!live() || this.interruptRequested) {
         terminal = { kind: "result", content: "", interrupted: true };
@@ -326,8 +373,11 @@ export class CursorSession extends EventEmitter {
       if (!live() || this.interruptRequested) void run.cancel().catch(() => {});
       terminal = this.resultEvent(await run.wait());
     } catch (e) {
-      terminal = errorEvent(e);
+      terminal = this.cli?.signal.aborted
+        ? { kind: "result", content: "", interrupted: true }
+        : errorEvent(e);
     } finally {
+      this.cli = null;
       this.run = null;
       this.busy = false;
       if (this.hiddenTimer) clearTimeout(this.hiddenTimer);

@@ -1,3 +1,4 @@
+import { isCursorPermission } from "../../../shared/cursor-permission";
 import { agentIdentity } from "../../../shared/agent";
 import * as os from "os";
 import * as path from "path";
@@ -356,6 +357,23 @@ export class ProjectManager {
     }
   }
 
+  setCursorPermission(id: string, mode: unknown): void {
+    if (!isCursorPermission(mode)) throw new Error("Invalid Cursor permission mode");
+    const p = this.require(id);
+    if (p.archivedAt) throw new Error("Restore this project first");
+    const before = p.cursorPermission;
+    if (mode === before) return;
+    p.cursorPermission = mode;
+    try {
+      this.store.save(p);
+    } catch (e) {
+      p.cursorPermission = before;
+      throw e;
+    }
+    this.refreshTools(id);
+    this.registry.changed(id);
+  }
+
   setAutoLead(id: string, enabled: boolean): void {
     const p = this.require(id);
     if (typeof enabled !== "boolean") throw new Error("Auto Lead needs a boolean");
@@ -505,7 +523,7 @@ export class ProjectManager {
           return handle(args);
         };
       }
-      return tools;
+      return { ...tools, cursorPermission: project.cursorPermission };
     }
     const worker = workerToolset(
       this.api,
@@ -515,7 +533,7 @@ export class ProjectManager {
       link.isolated === true,
       link.unreported === true,
     );
-    return worker;
+    return { ...worker, cursorPermission: project.cursorPermission };
   }
 
   // The user switches whether a worker session reports to the lead. One

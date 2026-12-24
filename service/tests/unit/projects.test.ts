@@ -312,6 +312,26 @@ describe("panel tool arguments", () => {
 });
 
 describe("ProjectManager", () => {
+  it("scopes Cursor permissions to a project, including existing workers and new turns", async () => {
+    const { base, root, manager, create, call, session, workers } = setup();
+    const { project, lead } = create("one");
+    const other = manager.create("two", root);
+    await call(lead, "start_session", { title: "Code", cwd: ".", task: "test" });
+    const [worker] = workers();
+    const current = session(worker).panelTools!;
+    expect(current.cursorPermission).toBe("development");
+    manager.setCursorPermission(project.id, "restricted");
+    for (const w of [lead, worker])
+      expect(session(w).panelTools?.cursorPermission).toBe("restricted");
+    expect(current.cursorPermission).toBe("development");
+    expect(new ProjectStore(base).get(project.id)?.cursorPermission).toBe("restricted");
+    expect(other.cursorPermission).toBe("development");
+    expect(() => manager.setCursorPermission(project.id, "--force")).toThrow(/Invalid Cursor/);
+    manager.setCursorPermission(project.id, "trusted");
+    expect(manager.toolsFor(worker)?.cursorPermission).toBe("trusted");
+    expect(new ProjectStore(base).get(other.id)?.cursorPermission).toBe("development");
+  });
+
   it("keeps roles per session and stable worker numbers per project", async () => {
     const { create, call, workers, restart, manager, workspaces } = setup();
     const { lead } = create("one");

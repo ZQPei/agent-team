@@ -8,8 +8,8 @@ where the panel installs as a home-screen app.
 
 It drives the agent CLIs you already have: **Claude** through
 `@anthropic-ai/claude-agent-sdk` and **Codex** through `codex app-server`,
-and **Cursor**'s agents (Composer, Gemini, Grok, ...) through `@cursor/sdk`,
-whose agent loop runs inside the server against Cursor's hosted models.
+and **Cursor** through the signed-in local CLI's Agent Client Protocol (ACP)
+when `AGENT_TEAM_CURSOR_EXECUTABLE` is set. Other installations use `@cursor/sdk`.
 There is no model of its own here; this is the orchestration and the UI around
 them.
 
@@ -36,6 +36,26 @@ them.
   no board progress the scheduler waits for a change. Switching off stops new
   assignments and leaves already assigned work running. Stop individual workers
   in their sessions if needed. Archiving a project turns automation off.
+- **Cursor permissions** — choose a mode under Auto Lead on the project's
+  Objectives board. It applies to the next Cursor CLI turn for every lead and
+  worker, even when two projects share a folder. Restricted uses your existing
+  CLI settings. Development (default) allows selected inspection commands,
+  Git status/diff/log, npm tests, checks, builds, UI publishing and the
+  agent's panel MCP tools. It preserves explicit denials.
+  Only use Development for trusted code, since npm scripts execute project
+  code with your account's access. Full trust requires confirmation and uses
+  `--force`. These modes do not isolate files or change Codex, Cursor SDK,
+  or global CLI permissions.
+- **Cursor approvals** — when Cursor asks for permission, the browser shows
+  the project, session, agent, working folder and operation. Choose **Allow once**
+  or **Reject**. Refreshing the page restores pending requests. Unanswered
+  requests expire after ten minutes. Stopping the turn cancels them.
+- **Cursor history** — on first use, Agent Team copies a CLI chat with SQLite
+  backup into `agent-team-acp/<session-id>` under Cursor's configuration directory.
+  It verifies the copy and checks for replay before sending the new message.
+  The original CLI chat remains unchanged. Future turns use the ACP copy.
+  Back up this directory together with Agent Team's data. The import depends on
+  Cursor's local database format (tested with CLI 2026.12.15-99da7c2).
 - **Agent names** — agents in the lead session display `[Lead]`. Worker
   sessions are numbered from `[Worker-0]` within each project, including
   manually created sessions. Default names combine the model code and a
@@ -122,8 +142,9 @@ them.
   you use Claude
 - A [Codex](https://developers.openai.com/codex/cli) login, if you use Codex
   (`npx codex login` in the repository runs the bundled CLI)
-- For Cursor models, a Cursor API key (`[cursor]` below); the SDK is an npm
-  dependency, nothing to install on `PATH`
+- For Cursor ACP, sign in to Cursor CLI and set `AGENT_TEAM_CURSOR_EXECUTABLE`
+  to the absolute path of `cursor-agent` in the service environment.
+  SDK installations use a Cursor API key (`[cursor]` below).
 
 Codex runs as the binary of the `@openai/codex` version pinned in
 `service/package.json`, not a `codex` on your `PATH`: bump it there when new

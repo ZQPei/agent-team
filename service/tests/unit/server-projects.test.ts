@@ -920,6 +920,34 @@ describe("server restart with projects", () => {
     fs.rmSync(base, { recursive: true, force: true });
   });
 
+  it("defaults existing projects to development and validates Cursor modes", async () => {
+    const { base, web } = seed();
+    const { frames, send, stop } = await start(base, web);
+    try {
+      const projects = frames.find((f) => f.type === "init")!.projects as Project[];
+      expect(projects.find((p) => p.id === "proj-1")?.cursorPermission).toBe("development");
+      send({ type: "set_cursor_permission", projectId: "proj-1", mode: true });
+      await until(() => frames.some((f) => f.type === "error"), "invalid mode");
+      for (const mode of ["restricted", "trusted", "development"]) {
+        const start = frames.length;
+        send({ type: "set_cursor_permission", projectId: "proj-1", mode });
+        await until(
+          () =>
+            frames
+              .slice(start)
+              .some(
+                (f) =>
+                  f.type === "project_updated" && (f.project as Project).cursorPermission === mode,
+              ),
+          "Cursor permission",
+        );
+      }
+    } finally {
+      stop();
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it("broadcasts per-project Auto Lead changes and rejects invalid values", async () => {
     const { base, web } = seed();
     const { frames, send, stop } = await start(base, web);

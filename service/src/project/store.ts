@@ -1,3 +1,8 @@
+import {
+  defaultCursorPermission,
+  isCursorPermission,
+  type CursorPermission,
+} from "../../../shared/cursor-permission";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -17,6 +22,7 @@ export interface Project {
   root: string;
   leadWorkspaceId: string | null;
   autoLead?: boolean;
+  cursorPermission?: CursorPermission;
   createdAt: number;
   // Filed away with its sessions: the sidebar keeps it apart, the lead is
   // still there to ask.
@@ -39,6 +45,8 @@ export class ProjectStore {
           throw new Error("Invalid project metadata");
         }
         if (p.autoLead !== true || p.archivedAt) delete p.autoLead;
+        if (p.cursorPermission === undefined) p.cursorPermission = defaultCursorPermission;
+        else if (!isCursorPermission(p.cursorPermission)) p.cursorPermission = "restricted";
         this.projects.set(p.id, p);
       } catch (e) {
         console.error(`[projects] ${file} unreadable; the project is skipped`, e);
@@ -78,7 +86,14 @@ export class ProjectStore {
 
   create(name: string, root: string): Project {
     const id = `proj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const project: Project = { id, name, root, leadWorkspaceId: null, createdAt: Date.now() };
+    const project: Project = {
+      id,
+      name,
+      root,
+      leadWorkspaceId: null,
+      cursorPermission: defaultCursorPermission,
+      createdAt: Date.now(),
+    };
     try {
       fs.mkdirSync(this.notesDir(id), { recursive: true });
       fs.mkdirSync(this.objectivesDir(id), { recursive: true });

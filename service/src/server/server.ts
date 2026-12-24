@@ -474,6 +474,20 @@ export class Server {
         );
         return;
 
+      case "answer_cursor_approval":
+        this.projectAction(ws, () => {
+          const agent = this.workspaces
+            .get(msg.workspaceId as string)
+            ?.agents.get(msg.agentId as string);
+          if (
+            typeof msg.requestId !== "string" ||
+            typeof msg.allow !== "boolean" ||
+            !agent?.session.answerCursorApproval?.(msg.requestId, msg.allow)
+          )
+            throw new Error("This Cursor approval is no longer pending");
+        });
+        return;
+
       case "rename_workspace":
       case "set_default_agent":
         this.projectAction(ws, () => {
@@ -604,6 +618,12 @@ export class Server {
         }
         return;
       }
+
+      case "set_cursor_permission":
+        this.projectAction(ws, () =>
+          this.projects.setCursorPermission(msg.projectId as string, msg.mode),
+        );
+        return;
 
       case "set_auto_lead":
         this.projectAction(ws, () =>

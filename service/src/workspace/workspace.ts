@@ -1,3 +1,4 @@
+import type { CursorApproval } from "../../../shared/cursor-permission";
 import {
   SessionConfig,
   StreamEvent,
@@ -109,6 +110,7 @@ export interface AgentRuntimeInfo extends AgentInfo {
   // Codex goal objective in force, if one was set with /goal.
   goal: string | null;
   // Background work the agent is waiting on (see RunState "waiting").
+  cursorApprovals?: CursorApproval[];
   backgroundTasks: BackgroundTask[];
   // Context occupancy at the end of its last turn, when known.
   context: ContextUsage | null;
@@ -991,6 +993,11 @@ export class Workspace {
     session.on("steered", (inputId: string) => this.steered(agentId, inputId));
     session.on("unread", (ids: string[]) => this.unread(ids));
     session.on("quota", (limits: RateLimitSnapshot) => this.cb?.onCodexQuota?.(limits));
+    session.on("cursorApprovals", () => {
+      const entry = this.agents.get(agentId);
+      if (entry?.session === session)
+        this.cb?.onAgentUpdated?.(this.id, this.agentInfo(entry), true);
+    });
     session.on("backgroundTasks", () => {
       const entry = this.agents.get(agentId);
       if (entry) this.cb?.onAgentUpdated?.(this.id, this.agentInfo(entry), true);
@@ -2116,6 +2123,7 @@ export class Workspace {
       fast: Boolean(a.session.getState().config.fast),
       goal: a.session.getState().config.goal ?? null,
       backgroundTasks: a.session.backgroundTaskList ?? [],
+      cursorApprovals: a.session.cursorApprovals,
       context: this.lastContext(a),
       wake: a.session.wake ?? null,
     };

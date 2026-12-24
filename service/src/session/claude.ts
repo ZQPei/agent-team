@@ -164,6 +164,7 @@ export interface SessionConfig {
   // Cursor and Codex track a hash of the panel instructions the conversation
   // was last given, so a restart does not give them again.
   panelInstructions?: string;
+  cursorAcp?: boolean;
   providerEnv?: Record<string, string>;
 }
 

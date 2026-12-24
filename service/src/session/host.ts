@@ -1,3 +1,4 @@
+import type { CursorApproval } from "../../../shared/cursor-permission";
 import { EventEmitter } from "events";
 import {
   ClaudeSession,
@@ -23,6 +24,8 @@ export interface HostSessionHandle extends EventEmitter {
   // Effort in force when none was set explicitly (backend default).
   readonly effectiveEffort?: string | null;
   // Live background tasks (Claude: background Bash, subagents, Monitor).
+  readonly cursorApprovals?: CursorApproval[];
+  answerCursorApproval?(id: string, allow: boolean): boolean;
   readonly backgroundTaskList?: BackgroundTask[];
   // Health-check details for a background task (omits output unless requested).
   backgroundTaskCheck?(taskId: string, includeOutput?: boolean): BackgroundTaskCheck | null;

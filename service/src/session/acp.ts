@@ -126,13 +126,24 @@ export function spawnAgy(opts: {
   env?: NodeJS.ProcessEnv;
   onLogLine?: (line: string) => void;
 }): Transport {
+  if (process.env.VITEST) throw new Error("a test reached the real agy");
+  return spawnAcp({ ...opts, executable: agyBinary(), args: ["acp", ...opts.args] });
+}
+
+export function spawnAcp(opts: {
+  executable: string;
+  cwd: string;
+  args: string[];
+  env?: NodeJS.ProcessEnv;
+  onLogLine?: (line: string) => void;
+}): Transport {
   // A test that forgot its stand-in would start a session on the user's
   // account.
-  if (process.env.VITEST) throw new Error("a test reached the real agy");
-  const bin = agyBinary();
+  if (process.env.VITEST) throw new Error("a test reached a real ACP process");
+  const bin = opts.executable;
   let logDir: string | null = null;
   let logFile: string | null = null;
-  const args = ["acp", ...opts.args];
+  const args = [...opts.args];
   if (opts.onLogLine) {
     try {
       logDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-team-agy-log-"));
@@ -209,7 +220,7 @@ export function spawnAgy(opts: {
   child.on("error", (e) => close(e.message));
   child.on("close", (code, signal) => {
     const tail = stderr.trim().split("\n").at(-1);
-    close(`agy acp exited (${code ?? signal})${tail ? `: ${tail}` : ""}`);
+    close(`${path.basename(bin)} acp exited (${code ?? signal})${tail ? `: ${tail}` : ""}`);
   });
   child.stdin!.on("error", () => {});
   return {
