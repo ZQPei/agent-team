@@ -1090,3 +1090,25 @@
   box-shadow: var(--shadow-lg);
   z-index: 110;
 }
+
+.sidebar-popover-menu.action-menu {
+  position: fixed;
+  z-index: 10000;
+  right: auto;
+  width: max-content;
+  max-width: calc(100vw - 12px);
+  max-height: calc(100dvh - 12px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: none;
+}
+.action-menu button:focus-visible {
+  background: var(--control-selected);
+  outline: none;
+}
+.action-menu button:disabled {
+  color: var(--text-muted);
+  opacity: 0.55;
+  cursor: default;
+  background: transparent;
+}

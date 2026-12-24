@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useActionMenu } from "../shell/ActionMenu";
 import { FileIcon } from "../panels/FileIcon";
 import { Icon } from "../panels/Icon";
 import { EXTERNAL_ROOT_ID, fileBasename, type DiffComparison, type EditorTab } from "./model";
@@ -21,12 +21,6 @@ const COMPARISON_TAG: Record<DiffComparison, string> = {
   branch: "Diff",
 };
 
-interface ContextMenuState {
-  tab: EditorTab;
-  x: number;
-  y: number;
-}
-
 export function EditorTabBar({
   tabs,
   activeTabId,
@@ -37,25 +31,7 @@ export function EditorTabBar({
   onCopyPath,
   onReveal,
 }: EditorTabBarProps) {
-  const [menu, setMenu] = useState<ContextMenuState | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menu) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
-      setMenu(null);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenu(null);
-    };
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [menu]);
+  const menu = useActionMenu();
 
   return (
     <div className="wb-tabbar" role="tablist" aria-label="Open documents">
@@ -90,10 +66,23 @@ export function EditorTabBar({
                 onClose(tab.id);
               }
             }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              setMenu({ tab, x: e.clientX, y: e.clientY });
-            }}
+            onContextMenu={(e) =>
+              menu.open(e, "Tab actions", [
+                { label: "Close", run: () => onClose(tab.id) },
+                {
+                  label: "Close Others",
+                  disabled: tabs.length <= 1,
+                  run: () => onCloseOthers(tab.id),
+                },
+                !tab.pinned && { label: "Pin", run: () => onPin(tab.id) },
+                { label: "Copy Path", divider: true, run: () => onCopyPath(tab) },
+                !tab.document.external &&
+                  tab.document.rootId !== EXTERNAL_ROOT_ID && {
+                    label: "Reveal in Explorer",
+                    run: () => onReveal(tab),
+                  },
+              ])
+            }
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
@@ -125,71 +114,7 @@ export function EditorTabBar({
         );
       })}
 
-      {menu && (
-        <div
-          ref={menuRef}
-          className="wb-context-menu"
-          role="menu"
-          style={{ left: menu.x, top: menu.y }}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onClose(menu.tab.id);
-              setMenu(null);
-            }}
-          >
-            Close
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={tabs.length <= 1}
-            onClick={() => {
-              onCloseOthers(menu.tab.id);
-              setMenu(null);
-            }}
-          >
-            Close Others
-          </button>
-          {!menu.tab.pinned && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onPin(menu.tab.id);
-                setMenu(null);
-              }}
-            >
-              Pin
-            </button>
-          )}
-          <div className="wb-context-sep" />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onCopyPath(menu.tab);
-              setMenu(null);
-            }}
-          >
-            Copy Path
-          </button>
-          {!menu.tab.document.external && menu.tab.document.rootId !== EXTERNAL_ROOT_ID && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onReveal(menu.tab);
-                setMenu(null);
-              }}
-            >
-              Reveal in Explorer
-            </button>
-          )}
-        </div>
-      )}
+      {menu.popup}
     </div>
   );
 }

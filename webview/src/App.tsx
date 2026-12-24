@@ -1,4 +1,5 @@
 import { CursorApprovals } from "./shell/CursorApprovals";
+import { useAppMenu } from "./shell/useAppMenu";
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServer } from "./state/useServer";
 import type { RailItem } from "./panels/Rail";
@@ -152,6 +153,7 @@ export function App() {
   const composer = useComposer(activeWsId, server, textareaRef);
   const { insertText, getText, handleQuote } = composer;
   const picks = useMessagePicks(activeWs, composer, messagesContainerRef, isPaintingRef);
+  const appMenu = useAppMenu(activeWs, overlays, composer, textareaRef, picks);
   const hasOpenOverlay = Boolean(
     statusSurface ||
     wb.quickOpenOpen ||
@@ -466,7 +468,8 @@ export function App() {
 
   return (
     <SessionLinkContext.Provider value={sessionLinks}>
-      <div className="app" ref={appRef}>
+      <div className="app" ref={appRef} onContextMenu={appMenu.onContextMenu}>
+        {appMenu.popup}
         <UiBuilds builds={builds} />
         <Notices overlays={overlays} server={server} />
         {(sidebarOpen || sidebarShield) && (

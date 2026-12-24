@@ -105,7 +105,7 @@ function codeAround(node: Node): Element | null {
 
 // The selection as markdown, or as plain text when it is all one piece of
 // code: part of a path, a few lines of a block, or the whole of either.
-function selectionText(): string | null {
+export function selectionText(): string | null {
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
   // Firefox splits a selection around what cannot be selected (a Copy button).
@@ -238,15 +238,16 @@ export function installMacCtrlClipboard(
   };
 }
 
-async function pasteFromClipboard(
+export async function pasteFromClipboard(
   target: HTMLInputElement | HTMLTextAreaElement | null,
-  addImages: (files: File[]) => void,
+  addImages: ((files: File[]) => void) | undefined,
   current: () => boolean,
+  onDenied?: () => void,
 ): Promise<void> {
   try {
     // Screenshots first: an image on the clipboard becomes a pending upload,
     // matching what the textarea's onPaste does for Cmd+V.
-    if (navigator.clipboard.read) {
+    if (addImages && navigator.clipboard.read) {
       const files: File[] = [];
       for (const item of await navigator.clipboard.read()) {
         const type = item.types.find((t) => t.startsWith("image/"));
@@ -264,12 +265,12 @@ async function pasteFromClipboard(
     // execCommand keeps the browser's undo stack and fires a real input
     // event (so React onChange runs); fall back to manual insertion where
     // it is unsupported.
-    if (!document.execCommand("insertText", false, text)) {
+    if (!document.execCommand?.("insertText", false, text)) {
       target.setRangeText(text, target.selectionStart ?? 0, target.selectionEnd ?? 0, "end");
       target.dispatchEvent(new Event("input", { bubbles: true }));
     }
   } catch {
-    // Clipboard permission denied — nothing to paste.
+    if (current()) onDenied?.();
   }
 }
 

@@ -1,3 +1,4 @@
+import { useActionMenu, copyAction } from "../shell/ActionMenu";
 import {
   useCallback,
   useEffect,
@@ -155,6 +156,7 @@ export function ExplorerView({
   rememberKnownFiles,
   onChangesSummary,
 }: ExplorerViewProps) {
+  const menu = useActionMenu();
   const rootId = root?.id ?? null;
   const rootPath = root?.path ?? null;
 
@@ -663,6 +665,7 @@ export function ExplorerView({
       aria-label={filter === "changes" ? "Changed files" : "Workspace files"}
       onKeyDown={handleTreeKeyDown}
     >
+      {menu.popup}
       {rows.map((row) => {
         if (row.kind === "note") {
           return (
@@ -679,7 +682,19 @@ export function ExplorerView({
         const isFocused = focusedKey === row.key;
         const tabIndex = isFocused || (!focusedKey && row.key === interactiveRows[0]?.key) ? 0 : -1;
 
+        const paths = () => [
+          copyAction(
+            "Copy path",
+            row.root.path ? row.root.path.replace(/\/$/, "") + "/" + row.relPath : row.relPath,
+          ),
+          copyAction("Copy relative path", row.relPath),
+          copyAction("Copy name", basenameOf(row.relPath)),
+        ];
         if (row.kind === "dir") {
+          const toggle = () =>
+            row.changeMode
+              ? toggleChangeDir(row.relPath)
+              : toggleNormalDir(dirKey(row.root.id, row.relPath));
           const iconLeaf = row.name.slice(row.name.lastIndexOf("/") + 1);
           return (
             <button
@@ -695,10 +710,12 @@ export function ExplorerView({
               style={{ "--depth": row.depth } as CSSProperties}
               title={row.relPath}
               onFocus={() => setFocusedKey(row.key)}
-              onClick={() =>
-                row.changeMode
-                  ? toggleChangeDir(row.relPath)
-                  : toggleNormalDir(dirKey(row.root.id, row.relPath))
+              onClick={toggle}
+              onContextMenu={(e) =>
+                menu.open(e, "Folder actions", [
+                  { label: row.expanded ? "Collapse folder" : "Expand folder", run: toggle },
+                  ...paths(),
+                ])
               }
             >
               <span className={`explorer-caret${row.expanded ? " open" : ""}`} aria-hidden="true">
@@ -733,6 +750,16 @@ export function ExplorerView({
             style={{ "--depth": row.depth } as CSSProperties}
             title={tooltip}
             onFocus={() => setFocusedKey(row.key)}
+            onContextMenu={(e) =>
+              menu.open(e, "File actions", [
+                {
+                  label: showStats ? "Open changes" : "Open file",
+                  run: () => activateFileRow(row, true),
+                },
+                { label: "Preview", run: () => activateFileRow(row, false) },
+                ...paths(),
+              ])
+            }
             onClick={() => activateFileRow(row, false)}
             onDoubleClick={() => activateFileRow(row, true)}
           >

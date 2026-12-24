@@ -255,7 +255,7 @@ describe("Phase 1 workbench integration", () => {
     // Right-click tab -> Reveal in Explorer expands ancestor chain src -> nested -> deep.ts.
     fireEvent.contextMenu(document.querySelector(".wb-tab")!, { clientX: 100, clientY: 50 });
     fireEvent.click(
-      [...document.querySelectorAll('.wb-context-menu [role="menuitem"]')].find(
+      [...document.querySelectorAll('[aria-label="Tab actions"] [role="menuitem"]')].find(
         (b) => b.textContent === "Reveal in Explorer",
       )!,
     );
@@ -267,6 +267,21 @@ describe("Phase 1 workbench integration", () => {
         ),
       ).toBe(true),
     );
+
+    const file = [...document.querySelectorAll(".explorer-file-row")].find((el) =>
+      el.textContent?.includes("deep.ts"),
+    )!;
+    expect(fireEvent.contextMenu(file, { clientX: 12, clientY: 50 })).toBe(false);
+    expect(document.querySelector('[aria-label="File actions"]')?.textContent).toContain(
+      "Copy relative path",
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.contextMenu(document.querySelector(".explorer-dir-row")!);
+    expect(document.querySelector('[aria-label="Folder actions"]')?.textContent).toContain(
+      "Copy path",
+    );
+    fireEvent.pointerDown(document.body);
+    expect(document.querySelector(".action-menu")).toBeNull();
 
     // Alt+W closes the active tab and returns to Chat-only.
     fireEvent.keyDown(window, { key: "w", altKey: true });
@@ -592,7 +607,7 @@ describe("Phase 1 workbench integration", () => {
     });
     fireEvent.contextMenu(document.querySelector(".wb-tab.active")!, { clientX: 80, clientY: 40 });
     fireEvent.click(
-      [...document.querySelectorAll('.wb-context-menu [role="menuitem"]')].find(
+      [...document.querySelectorAll('[aria-label="Tab actions"] [role="menuitem"]')].find(
         (b) => b.textContent === "Reveal in Explorer",
       )!,
     );

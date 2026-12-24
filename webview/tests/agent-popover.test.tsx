@@ -516,6 +516,43 @@ describe("the agent popover and board auto-selection in the app", () => {
     expect(pop.getByText("Main Agent").closest("section")?.getAttribute("aria-label")).toBe("Two");
   });
 
+  it("offers message, input and workspace commands without the native context menu", () => {
+    const session = {
+      ...w1,
+      messagesLoaded: true,
+      messages: [
+        {
+          id: "answer",
+          kind: "agent" as const,
+          content: "Review notes",
+          agentId: w1.agents[0].id,
+          status: "done" as const,
+          timestamp: NOW,
+        },
+      ],
+    };
+    boot("w1", [lead, session, w2]);
+    const page = within(document.body);
+    expect(
+      fireEvent.contextMenu(document.querySelector("#msg-answer .message-content")!, {
+        clientX: 50,
+        clientY: 80,
+      }),
+    ).toBe(false);
+    expect(page.getByRole("menuitem", { name: "Copy message" })).toBeTruthy();
+    fireEvent.click(page.getByRole("menuitem", { name: "Quote message" }));
+    expect(document.querySelector(".quote-bar-agent")).toBeTruthy();
+    const field = document.querySelector("textarea")!;
+    fireEvent.change(field, { target: { value: "some text" } });
+    expect(fireEvent.contextMenu(field, { clientX: 50, clientY: 80 })).toBe(false);
+    fireEvent.click(page.getByRole("menuitem", { name: "Select all" }));
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, 9]);
+    expect(fireEvent.contextMenu(document.querySelector(".app")!)).toBe(false);
+    expect(page.getByRole("menuitem", { name: "Copy session link" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(page.queryByRole("menu")).toBeNull();
+  });
+
   it("opens and closes from the header chip, and keeps Escape in a dialog to the dialog", () => {
     boot("w1");
     const chip = document.querySelector(".agents-chip")!;
